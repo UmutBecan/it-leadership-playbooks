@@ -1,0 +1,18 @@
+# SYNTHETIC SAMPLE DATA - invented ids and sizes, no real people or organisations. Lines starting with # are ignored by window_plan.py.
+id,business_unit,mailbox_gb,items,drive_gb
+user-001,HR,4.2,9100,12.0
+user-002,HR,1.1,2100,0.5
+user-003,HR,9.8,19000,22.0
+user-004,HR,2.4,4800,3.5
+user-005,HR,0.7,900,0.0
+user-006,HR,15.0,31000,40.0
+user-007,Finance,6.5,13200,18.0
+user-008,Finance,3.3,6400,5.5
+user-009,Finance,22.0,45000,85.0
+user-010,Finance,1.9,3700,2.0
+user-011,Finance,8.1,16500,30.0
+user-012,Finance,12.4,25000,48.0
+user-013,Finance,0.9,1500,0.8
+user-014,Finance,5.0,9800,9.5
+user-015,Finance,29.5,61000,120.0
+user-016,Finance,2.2,4300,4.0

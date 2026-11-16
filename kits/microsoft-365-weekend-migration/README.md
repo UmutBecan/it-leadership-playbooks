@@ -15,6 +15,72 @@ Not for: very large migrations that need several waves over months. For those, s
 1. Open the [cutover runbook template](../../templates/cutover-runbook-template.md) and copy it.
 2. Fill in the header table and the point-of-no-return line first. Everything else follows from those.
 
+## Plan the window in one command
+
+[`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. It reads a CSV of mailboxes and drives (`id,business_unit,mailbox_gb,items,drive_gb`), the [tolerance matrix](../../templates/business-unit-tolerance-matrix.csv) (tier, wave and maximum outage per unit), and your own numbers.
+
+**The throughput numbers must come from your own rehearsal.** The tool has no built-in speed and quotes no vendor figure. Run a timed rehearsal with a representative sample, at the concurrency you intend to use on the night, and pass the measured aggregate GB/hour for mail and for files. The 10 and 20 below are placeholders for the sample, not a benchmark and not a Microsoft number.
+
+```
+python tools/window_plan.py tools/sample-mailboxes.csv \
+    --tolerance ../../templates/business-unit-tolerance-matrix.csv \
+    --window-start 2026-11-20T18:00 --window-end 2026-11-23T06:00 \
+    --mail-gb-per-hour 10 --files-gb-per-hour 20 --concurrency 4 \
+    --safety-margin-pct 20 --dns-ttl-min 30 \
+    --validation-min 240 --rollback-min 60
+```
+
+Output of that command on the synthetic sample (`tools/sample-mailboxes.csv`, invented ids and sizes), run from this directory:
+
+```
+VERDICT: FITS
+
+Window:            2026-11-20 18:00 -> 2026-11-23 06:00 (60.0 h)
+Data:              16 mailboxes/drives, 125.0 GB mail, 400.8 GB files
+Transfer:          38.28 h, ends 2026-11-22 08:16
+Validation ends:   2026-11-22 12:16
+Latest go/no-go:   2026-11-23 04:30  (window end - rollback - DNS TTL)
+Slack:             16.22 h (required for FITS: 7.66 h)
+
+Batches (business-unit priority, then size):
+  1. HR: 6 items, 33.2 GB mail, 78.0 GB files, 2026-11-20 18:00 -> 2026-11-21 08:00
+  2. Finance: 10 items, 91.8 GB mail, 322.8 GB files, 2026-11-20 20:28 -> 2026-11-22 08:16
+```
+
+Add `--markdown` for a table to paste into the runbook (or `--json` for scripts). The same run:
+
+```
+**Verdict: FITS** | Window 2026-11-20 18:00 to 2026-11-23 06:00 | Latest go/no-go: **2026-11-23 04:30** | Slack 16.22 h
+
+| # | Business unit | Items | Mail GB | Files GB | Start | End |
+|---|---|---|---|---|---|---|
+| 1 | HR | 6 | 33.2 | 78.0 | 2026-11-20 18:00 | 2026-11-21 08:00 |
+| 2 | Finance | 10 | 91.8 | 322.8 | 2026-11-20 20:28 | 2026-11-22 08:16 |
+
+Transfer ends 2026-11-22 08:16; validation ends 2026-11-22 12:16.
+```
+
+Exit codes: `0` FITS, `1` AT RISK, `2` DOES NOT FIT, `3` bad input (for example zero throughput or a missing column). A script can therefore stop a plan that does not fit.
+
+How the numbers are decided:
+
+- **Order.** Units sort by tier (T0 first), then wave, from the tolerance matrix, then largest item first. A unit missing from the matrix runs last and the verdict is at best AT RISK. The matrix's `Example:` prefix is ignored when matching names.
+- **Latest go/no-go = window end - rollback duration - MX TTL.** After that time a rollback can no longer finish, and the old MX value could not be back in resolvers' caches, before the window ends. Transfer plus validation must end before it; the gap is the slack.
+- **Verdict.** DOES NOT FIT: negative slack, a window shorter than validation + rollback + TTL, or one item alone longer than the window. AT RISK: slack under the safety margin (a percentage of transfer time), a unit not in the matrix, or a rollback (rollback time + TTL) longer than a unit's maximum outage. Otherwise FITS.
+
+**Feeding the runbook.** Copy the `Latest go/no-go` time into the [cutover runbook](../../templates/cutover-runbook-template.md) line `Point of no return` as the hard limit for `Time:`, name the decision maker in `Decision by:`, and paste the `--markdown` table under the steps. Most teams will set the working decision time earlier than the computed latest time; the tool tells you where the cliff is, not where you want to stand.
+
+What the tool does **not** model:
+
+- Microsoft service throttling, tenant or mailbox limits, and anything else that changes speed during the night. It uses one constant rate per kind of data.
+- Network variance, source-side load, retries, and per-item overhead (the `items` column is only totalled; large counts of small items can run slower than the GB figure suggests).
+- Mail and files running as a single sequence per item; real tools may run them in parallel or in separate passes.
+- Delta (incremental) synchronization, pre-seeding before the window, or work that happens outside the window.
+- Concurrency effects: the rates are treated as the aggregate measured at your stated concurrency and divided equally across lanes.
+- The business outage of the MX switch itself. The maximum outage in the matrix is compared only with the rollback exposure (rollback time + TTL).
+
+Treat the verdict as arithmetic on your rehearsal numbers, not a guarantee.
+
 ## Decision, validation, rollback (read before the cutover)
 
 These come before the case study on purpose. The MX record change is the moment mail starts flowing to the new suite; decide what "stop" means before you get there.
