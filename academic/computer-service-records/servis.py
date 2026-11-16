@@ -414,11 +414,11 @@ def demo(shop):
              ("PASTE", "Thermal paste", "40", "90", 12, 3)]
     for code, name, buy, sell, stock, low in parts:
         shop.add_part(code, name, money(buy), money(sell), stock, low)
-    ayse = shop.add_customer("Ayse Demir", "0532 111 22 33", "Elm street 4", "prefers phone calls")
-    mehmet = shop.add_customer("Mehmet Kaya", "0533 222 33 44")
+    ayse = shop.add_customer("Ayse Demir", "0500 000 00 03", "Elm street 4", "prefers phone calls")
+    mehmet = shop.add_customer("Mehmet Kaya", "0500 000 00 04")
     bakery = shop.add_customer("Corner Bakery", "0212 555 66 77", note="till PC, urgent jobs")
-    d1 = shop.add_device("0532 111 22 33", "laptop", "Acme", "A15", "AC15-0001", "charger")
-    d2 = shop.add_device("0533 222 33 44", "desktop", "Self-built", "tower", "SB-77")
+    d1 = shop.add_device("0500 000 00 03", "laptop", "Acme", "A15", "AC15-0001", "charger")
+    d2 = shop.add_device("0500 000 00 04", "desktop", "Self-built", "tower", "SB-77")
     d3 = shop.add_device("0212 555 66 77", "desktop", "Acme", "Till-PC", "TILL-9", "mouse, keyboard")
     day = lambda n: (shop.today() + timedelta(days=n)).isoformat()   # dates relative to today
     j1 = shop.open_job(d1, "Slow, hangs when opening many tabs", promised=day(3), technician="Ali")
@@ -510,7 +510,7 @@ def run(args, out=print):
         out(f"database ready: {args.db}")
     elif cmd == "demo":
         info = demo(shop)
-        out(f"sample data loaded; jobs {info['jobs']}. Try: list --overdue, warranty 05321112233, receipt 1")
+        out(f"sample data loaded; jobs {info['jobs']}. Try: list --overdue, warranty 05000000003, receipt 1")
     elif cmd == "customer" and sub == "add":
         out(f"customer #{shop.add_customer(args.name, args.phone, args.address, args.note)} added")
     elif cmd == "customer":

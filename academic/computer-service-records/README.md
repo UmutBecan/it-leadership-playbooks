@@ -59,7 +59,7 @@ Good rows are kept and bad rows are listed with their line number (a phone numbe
 python servis.py demo                     # sample customers, jobs and parts
 python servis.py list                     # open jobs, oldest promise first
 python servis.py list --overdue           # jobs past their promised date
-python servis.py warranty 05321112233     # by phone number or serial number
+python servis.py warranty 05000000003     # by phone number or serial number
 python servis.py job receipt 1            # printable receipt with balance
 python servis.py stock --low              # what to reorder
 python servis.py report daily             # takings by payment method
@@ -70,8 +70,8 @@ A typical day, with your own data:
 
 ```text
 python servis.py part add SSD256 "SSD 256GB SATA" --buy 900 --sell 1250 --stock 4 --min 2
-python servis.py customer add "Ayse Demir" 05321112233
-python servis.py device 05321112233 laptop --brand Acme --model A15 --serial AC15-0001
+python servis.py customer add "Ayse Demir" 05000000003
+python servis.py device 05000000003 laptop --brand Acme --model A15 --serial AC15-0001
 python servis.py job open 1 "Slow, hangs with many tabs" --promised 2025-03-10 --tech Ali
 python servis.py job status 1 diagnosing
 python servis.py job diagnose 1 "Disk almost full, 4GB RAM" --labor 300

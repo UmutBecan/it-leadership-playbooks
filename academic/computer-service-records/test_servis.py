@@ -14,8 +14,8 @@ class ShopTests(unittest.TestCase):
         self.shop = Shop(Path(self.tmp.name) / "t.db", today=lambda: self.day)
         s = self.shop
         s.add_part("RAM8", "RAM 8GB", money("8.50"), money("11"), stock=2, min_stock=1)
-        s.add_customer("Test Customer", "0555 000 11 22")
-        self.dev = s.add_device("05550001122", "laptop", "Acme", "X1", "SER-1")
+        s.add_customer("Test Customer", "0500 000 00 05")
+        self.dev = s.add_device("05000000005", "laptop", "Acme", "X1", "SER-1")
 
     def tearDown(self):
         self.shop.db.close()
@@ -39,7 +39,7 @@ class ShopTests(unittest.TestCase):
 
     def test_duplicate_phone_rejected(self):
         with self.assertRaises(ShopError):
-            self.shop.add_customer("Other", "0555 000 11 22")
+            self.shop.add_customer("Other", "0500 000 00 05")
 
     def test_status_flow_enforced(self):
         j = self.shop.open_job(self.dev, "dead")
@@ -87,7 +87,7 @@ class ShopTests(unittest.TestCase):
         before = self.shop.warranty("SER-1")
         self.assertEqual(before[0]["state"], "starts at delivery")
         self.shop.deliver(j)
-        self.assertEqual(self.shop.warranty("0555 000 11 22")[0]["state"], "ACTIVE")
+        self.assertEqual(self.shop.warranty("0500 000 00 05")[0]["state"], "ACTIVE")
         self.day = date(2026, 3, 2)                   # one year and a day later
         self.assertEqual(self.shop.warranty("SER-1")[0]["state"], "expired")
 
@@ -116,7 +116,7 @@ class ShopTests(unittest.TestCase):
             overdue = other.list_jobs(overdue=True)
             self.assertEqual(len(overdue), 1)              # the till PC job
             self.assertEqual(overdue[0]["promised_at"], "2025-03-06")
-            states = {w["part"].split()[0]: w["state"] for w in other.warranty("05321112233")}
+            states = {w["part"].split()[0]: w["state"] for w in other.warranty("05000000003")}
             self.assertEqual(states, {"SSD256": "starts at delivery", "RAM8": "starts at delivery"})
             self.assertEqual(other.warranty("SB-77")[0]["state"], "ACTIVE")
         finally:
