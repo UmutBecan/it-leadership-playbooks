@@ -4,6 +4,8 @@
 
 **Planning a Microsoft 365 weekend migration?** Start here: [Microsoft 365 Weekend Migration Kit](kits/microsoft-365-weekend-migration/README.md) (runbook, tolerance matrix, parity checklist, user announcement, rollback decision). Turkish: [README.tr.md](README.tr.md).
 
+**In plain words.** These are working notes and fill-in templates from about twenty years of running corporate IT: how to plan a migration, answer an audit, set a budget or run a recovery test. Everything is generic. Copy a page and adapt it to your own environment.
+
 ## What it is
 
 Short, practical documents written from twenty years of IT operations. Each one states the goal, the method, the measures and how to prove it works. They are written fresh and generalized: no organization, supplier, system or amount is described.
