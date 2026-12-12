@@ -6,7 +6,7 @@ Hiçbir kurum, tedarikçi, sistem, tutar veya kişi adı yok. Notlar genel yönt
 
 ## İçinde ne var
 
-- **Yöntem notları (`case-studies/`):** Felaket kurtarma testi, BT karnesi (KPI), ofis ağı yenileme, denetime yanıt verme, yönetilen hizmet maliyetini inceleme, farkındalık programı, loglama ve misafir Wi-Fi tasarımı, birden fazla lokasyonu kıyaslama.
+- **Yöntem notları (`case-studies/`):** Felaket kurtarma testi, BT karnesi (KPI), ofis ağı yenileme, denetime yanıt verme, yönetilen hizmet maliyetini inceleme, farkındalık programı, loglama ve misafir Wi-Fi tasarımı, birden fazla lokasyonu kıyaslama, hafta sonu e-posta ve dosya geçişi, bir düzeltmenin gerçekten işe yaradığını ölçen uygulama sonrası inceleme (PIR).
 - **Playbook'lar (`playbooks/`):** BT bütçe modeli, servis masası ve ITSM, günlük operasyon kontrol listesi, uç nokta operasyonu, yama yönetimi, zafiyet yönetimi, sıkılaştırma, denetime hazırlık, KPI kataloğu, tedarikçi yönetimi, proje iş planı, çok lokasyonlu standardizasyon ve planlı kapatma-açma.
 - **Geçiş playbook'ları:** İş birimlerinin kesinti toleransına göre geçiş planlama, dosya sunucusu ve DFS geçişi, dosya erişim yetkilerinin sahip tarafından gözden geçirilmesi, e-posta ve ortak çalışma geçişi, santral geçişi, 20 tür geçiş projesi için katalog, ITIL/COBIT/PMBOK/CISSP ile eşleme, otomasyon ve yapay zekâ ile çalışma, halka açık şirketlerde kapalı ortam yapay zekâ ve veri güvenliği.
 - **Şablonlar (`templates/`):** Bütçe tablosu, KPI tablosu, değişiklik talebi, tedarikçi inceleme listesi, tolerans matrisi, geçiş çalışma kitabı (runbook), kullanıcı duyurusu, eski-yeni eşdeğerlik listesi.
