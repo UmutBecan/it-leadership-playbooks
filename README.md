@@ -25,6 +25,7 @@ Downloadable files in [templates/](templates/): an IT budget sheet, a KPI sheet,
 | [Logging and guest Wi-Fi design](case-studies/07-compliance-logging-and-guest-wifi-design.md) | Designing a firewall edge under a logging law |
 | [Comparing sites](case-studies/08-comparing-sites-to-set-an-infrastructure-baseline.md) | Using your own sites as a benchmark to set a baseline |
 | [Weekend mail and file migration](case-studies/09-weekend-mail-and-file-migration.md) | Moving a group of users between suites over one weekend, and what we learned |
+| [Post-implementation review](case-studies/10-post-implementation-review-after-a-data-read-fix.md) | Checking that a fix changed what it was meant to, with a prediction written first |
 
 ## Playbooks
 
