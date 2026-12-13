@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="t d">
+  <title id="t">it-leadership-playbooks</title>
+  <desc id="d">Four fill-in templates from the Microsoft 365 weekend migration kit: cutover runbook, business unit tolerance matrix, parity checklist and user announcement.</desc>
+  <style>
+    .sans { font-family: Bahnschrift, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+    .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, "SF Mono", Menlo, monospace; }
+    .title { font-size: 66px; font-weight: 600; fill: #14171a; }
+    .sub { font-size: 31px; font-weight: 400; fill: #3b4046; }
+    .cmd { font-size: 28px; font-weight: 600; fill: #14171a; }
+    .word { font-size: 28px; font-weight: 600; }
+    .why { font-size: 24px; fill: #3b4046; }
+    .foot { font-size: 24px; fill: #3b4046; }
+    .rule { stroke: #8c9197; stroke-width: 1.5; }
+  </style>
+  <rect x="0" y="0" width="1280" height="640" fill="#ffffff"/>
+  <text class="sans title" x="80" y="130">it-leadership-playbooks</text>
+  <text class="sans sub" x="80" y="182">Fill-in templates for running enterprise IT,</text>
+  <text class="sans sub" x="80" y="222">from a weekend Microsoft 365 migration to an audit.</text>
+  <line class="rule" x1="80" y1="270" x2="1200" y2="270"/>
+  <line class="rule" x1="80" y1="330" x2="1200" y2="330"/>
+  <line class="rule" x1="80" y1="390" x2="1200" y2="390"/>
+  <line class="rule" x1="80" y1="450" x2="1200" y2="450"/>
+  <line class="rule" x1="80" y1="510" x2="1200" y2="510"/>
+  <line class="rule" x1="80" y1="570" x2="1200" y2="570"/>
+  <text class="mono cmd" x="80" y="310" style="font-size:28px">Microsoft 365 weekend migration kit</text>
+  <path d="M88 346 H102 L110 354 V374 H88 Z" fill="#14171a"/>
+  <path d="M102 346 V354 H110" fill="#ffffff" stroke="#ffffff" stroke-width="1.5"/>
+  <text class="mono cmd" x="136" y="370">cutover-runbook-template.md</text>
+  <text class="mono why" x="760" y="369">Cutover runbook</text>
+  <path d="M88 406 H102 L110 414 V434 H88 Z" fill="#14171a"/>
+  <path d="M102 406 V414 H110" fill="#ffffff" stroke="#ffffff" stroke-width="1.5"/>
+  <text class="mono cmd" x="136" y="430">business-unit-tolerance-matrix.csv</text>
+  <text class="mono why" x="760" y="429">Tolerance matrix</text>
+  <path d="M88 466 H102 L110 474 V494 H88 Z" fill="#14171a"/>
+  <path d="M102 466 V474 H110" fill="#ffffff" stroke="#ffffff" stroke-width="1.5"/>
+  <text class="mono cmd" x="136" y="490">parity-checklist.md</text>
+  <text class="mono why" x="760" y="489">Parity checklist</text>
+  <path d="M88 526 H102 L110 534 V554 H88 Z" fill="#14171a"/>
+  <path d="M102 526 V534 H110" fill="#ffffff" stroke="#ffffff" stroke-width="1.5"/>
+  <text class="mono cmd" x="136" y="550">user-announcement-template.md</text>
+  <text class="mono why" x="760" y="549">User announcement</text>
+  <text class="mono foot" x="80" y="612" style="font-size:22px">github.com/UmutBecan/it-leadership-playbooks</text>
+  <text class="sans foot" x="1200" y="612" text-anchor="end">CC BY 4.0 documents</text>
+</svg>
