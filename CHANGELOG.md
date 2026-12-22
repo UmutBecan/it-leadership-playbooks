@@ -3,10 +3,15 @@
 Keep a Changelog format; Semantic Versioning for tagged releases. Dates are Europe/Istanbul.
 
 ## [Unreleased]
+### Removed
+- Compiled Python files (`__pycache__`), which held absolute paths from the author's machine; a `.gitignore` keeps them out.
+### Changed
+- The migration window planner is listed as MIT software in the license scope, as the v0.1.0 release notes already said. The FAQ names all code and the Turkish overview.
 
 ## [0.1.0] - 2026-12-13
 ### Changed
 - Documents are now licensed under CC BY 4.0 (attribution required); software stays MIT in `LICENSE-CODE`. Added ATTRIBUTION.md and CITATION.cff. Earlier copies remain under MIT for those who received them.
 ### Added
+- Microsoft 365 weekend migration kit with a window planner (`kits/microsoft-365-weekend-migration/`) and its tests.
 - CONTRIBUTING, SECURITY, FAQ and known limitations, MIT license file (where missing), CI workflow draft.
 - scripts/check_redaction.py with tests: flags IPv4 addresses outside RFC 5737 ranges and e-mail addresses.

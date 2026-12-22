@@ -1,0 +1,9 @@
+# Compiled Python files embed absolute local paths
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
