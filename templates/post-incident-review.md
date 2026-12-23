@@ -17,7 +17,7 @@ Purpose: learn and change something. It describes what people knew at the time a
 
 ## Timeline
 
-Times from logs where possible. Mark a time that comes from memory.
+All times in one time zone: [ ]. Times from logs where possible. Mark a time that comes from memory.
 
 | Time | What happened | Source |
 |---|---|---|

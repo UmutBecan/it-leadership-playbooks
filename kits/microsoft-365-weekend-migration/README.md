@@ -10,6 +10,15 @@ One entry page for planning a mail and file move to Microsoft 365 over a single 
 
 Not for: very large migrations that need several waves over months. For those, start from the [project migration method](../../playbooks/project-migration-method.md).
 
+## The path at a glance
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../../docs/assets/weekend-migration-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="../../docs/assets/weekend-migration-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/weekend-migration-dark.svg">
+  <img alt="Days before: fill in the business-unit tolerance matrix, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, and tell users twice. In the window: move mail and files in batches, compare old and new with the parity checklist, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service. The cutover runbook covers the whole window." src="../../docs/assets/weekend-migration-light.svg" width="880">
+</picture>
+
 ## First minute
 
 1. Open the [cutover runbook template](../../templates/cutover-runbook-template.md) and copy it.
@@ -36,6 +45,8 @@ python tools/window_plan.py tools/sample-mailboxes.csv \
     --safety-margin-pct 20 --dns-ttl-min 30 \
     --validation-min 240 --rollback-min 60
 ```
+
+In PowerShell, put the command on one line without the `\` characters.
 
 Output of that command on the synthetic sample (`tools/sample-mailboxes.csv`, invented ids and sizes), run from this directory:
 

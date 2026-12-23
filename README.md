@@ -6,6 +6,13 @@
 
 **In plain words.** These are working notes and fill-in templates from my IT work since 2004, full time since 2010: how to plan a migration, answer an audit, set a budget or run a recovery test. Everything is generic. Copy a page and adapt it to your own environment.
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/weekend-migration-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-dark.svg">
+  <img alt="Days before: fill in the business-unit tolerance matrix, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, and tell users twice. In the window: move mail and files in batches, compare old and new with the parity checklist, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service. The cutover runbook covers the whole window." src="docs/assets/weekend-migration-light.svg" width="880">
+</picture>
+
 ## What it is
 
 Short, practical documents. Each one states the goal, the method, the measures and how to prove it works. They are written fresh and generalized: no organization, supplier, system or amount is described.
