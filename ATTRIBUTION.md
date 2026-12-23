@@ -16,7 +16,7 @@ If you changed the material, add: "Changes were made." Do not suggest that the a
 | Part | License |
 |---|---|
 | Everything not listed below (documents, templates, diagrams, sample data) | CC BY 4.0 (`LICENSE`) |
-| `scripts/`, `tests/`, `academic/computer-service-records/` (software) | MIT (`LICENSE-CODE`) |
+| `scripts/`, `tests/`, `kits/microsoft-365-weekend-migration/tools/`, `academic/computer-service-records/` (software) | MIT (`LICENSE-CODE`) |
 
 ## Earlier versions
 Copies obtained before this change were published under the MIT License and stay under those terms for the people who received them.

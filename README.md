@@ -79,4 +79,4 @@ See [REDACTION.md](REDACTION.md).
 
 ## License
 Documents: [CC BY 4.0](LICENSE). **Attribution is required**, see [ATTRIBUTION.md](ATTRIBUTION.md) for the wording.
-Software (`scripts/`, `tests/`, `academic/computer-service-records/`): [MIT](LICENSE-CODE).
+Software (`scripts/`, `tests/`, `kits/microsoft-365-weekend-migration/tools/`, `academic/computer-service-records/`): [MIT](LICENSE-CODE).
