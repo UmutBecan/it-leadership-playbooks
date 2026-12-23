@@ -10,6 +10,15 @@ One entry page for planning a mail and file move to Microsoft 365 over a single 
 
 Not for: very large migrations that need several waves over months. For those, start from the [project migration method](../../playbooks/project-migration-method.md).
 
+## The path at a glance
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../../docs/assets/weekend-migration-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="../../docs/assets/weekend-migration-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/weekend-migration-dark.svg">
+  <img alt="Days before: fill in the business-unit tolerance matrix, compare the old and the new service with the parity checklist, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, tell users twice, and fill in the cutover runbook. In the window: move mail and files in batches and verify them, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service." src="../../docs/assets/weekend-migration-light.svg" width="880">
+</picture>
+
 ## First minute
 
 1. Open the [cutover runbook template](../../templates/cutover-runbook-template.md) and copy it.
@@ -17,7 +26,14 @@ Not for: very large migrations that need several waves over months. For those, s
 
 ## Plan the window in one command
 
-[`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. It reads a CSV of mailboxes and drives (`id,business_unit,mailbox_gb,items,drive_gb`), the [tolerance matrix](../../templates/business-unit-tolerance-matrix.csv) (tier, wave and maximum outage per unit), and your own numbers.
+[`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. Get the files first:
+
+```bash
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/microsoft-365-weekend-migration
+```
+
+The tool reads a CSV of mailboxes and drives (`id,business_unit,mailbox_gb,items,drive_gb`), the [tolerance matrix](../../templates/business-unit-tolerance-matrix.csv) (tier, wave and maximum outage per unit), and your own numbers.
 
 **The throughput numbers must come from your own rehearsal.** The tool has no built-in speed and quotes no vendor figure. Run a timed rehearsal with a representative sample, at the concurrency you intend to use on the night, and pass the measured aggregate GB/hour for mail and for files. The 10 and 20 below are placeholders for the sample, not a benchmark and not a Microsoft number.
 
@@ -29,6 +45,8 @@ python tools/window_plan.py tools/sample-mailboxes.csv \
     --safety-margin-pct 20 --dns-ttl-min 30 \
     --validation-min 240 --rollback-min 60
 ```
+
+In PowerShell, put the command on one line without the `\` characters.
 
 Output of that command on the synthetic sample (`tools/sample-mailboxes.csv`, invented ids and sizes), run from this directory:
 
@@ -88,7 +106,7 @@ These come before the case study on purpose. The MX record change is the moment 
 | | What to write down | Where it lives in the kit |
 |---|---|---|
 | **Decision** | One named person makes the go/no-go call. Name them and the time in the runbook header. | Runbook: "Change approver / decision maker", "Point of no return" |
-| **Validation step** | Before the MX change: counts, sizes and permissions checked, and a smoke test with named users from several business units. | Runbook steps 4, 6 and 7; [parity checklist](../../templates/parity-checklist.md) |
+| **Validation step** | Before the MX change: counts, sizes and permissions checked, and a smoke test with named users from several business units. | Runbook steps 4, 5 and 6; [parity checklist](../../templates/parity-checklist.md) |
 | **Rollback condition** | Set the criteria and a point-of-no-return time before the window opens. If a criterion is missed, roll back; do not extend hoping. | Runbook: "Point of no return", "Rollback steps"; [project migration method](../../playbooks/project-migration-method.md) |
 
 Go/no-go before the MX cutover. Suggested criteria to adapt (these are template guidance, not results from a past project). Go only if all are true:
@@ -117,6 +135,6 @@ Source of the method: [Weekend mail and file migration](../../case-studies/09-we
 
 Adapt the templates to your tenant and your window. Keep one shared migration table (user, mailbox status, drive status, device status, open problem) as the single source of truth, as the case study describes.
 
-For advice or a review of your plan, contact: destek@korantix.io (see the root [README](../../README.md) for the author).
+For advice or a review of your plan, message me on [LinkedIn](https://www.linkedin.com/in/umutbecan) (see the root [README](../../README.md) for the author).
 
 Related: [mail and collaboration migration playbook](../../playbooks/mail-and-collaboration-migration.md), [migration project catalog](../../playbooks/migration-project-catalog.md). Turkish overview: [README.tr.md](../../README.tr.md).

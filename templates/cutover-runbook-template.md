@@ -23,9 +23,10 @@
 | 2 | Make source read-only / stop writes | | | | | | |
 | 3 | Final synchronization | | | | | | |
 | 4 | Verify counts, sizes, permissions | | | | | | |
-| 5 | Switch (routing, namespace, DNS, trunks) | | | | | | |
-| 6 | Smoke test with named users from several units | | | | | | |
-| 7 | Go / no-go decision | | | | | | |
+| 5 | Smoke test on the new side with named users from several units | | | | | | |
+| 6 | Go / no-go decision | | | | | | |
+| 7 | Switch (routing, namespace, DNS, trunks) | | | | | | |
+| 8 | Check after the switch: real traffic reaches the new service | | | | | | |
 
 ## Point of no return
 Time: ______  Decision by: ______  Criteria: ______

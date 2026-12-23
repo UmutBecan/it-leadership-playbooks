@@ -4,15 +4,22 @@
 
 **Planning a Microsoft 365 weekend migration?** Start here: [Microsoft 365 Weekend Migration Kit](kits/microsoft-365-weekend-migration/README.md) (runbook, tolerance matrix, parity checklist, user announcement, rollback decision). Turkish: [README.tr.md](README.tr.md).
 
-**In plain words.** These are working notes and fill-in templates from about twenty years of running corporate IT: how to plan a migration, answer an audit, set a budget or run a recovery test. Everything is generic. Copy a page and adapt it to your own environment.
+**In plain words.** These are working notes and fill-in templates from my IT work since 2004, full time since 2010: how to plan a migration, answer an audit, set a budget or run a recovery test. Everything is generic. Copy a page and adapt it to your own environment.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/weekend-migration-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-dark.svg">
+  <img alt="Days before: fill in the business-unit tolerance matrix, compare the old and the new service with the parity checklist, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, tell users twice, and fill in the cutover runbook. In the window: move mail and files in batches and verify them, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service." src="docs/assets/weekend-migration-light.svg" width="880">
+</picture>
 
 ## What it is
 
-Short, practical documents written from twenty years of IT operations. Each one states the goal, the method, the measures and how to prove it works. They are written fresh and generalized: no organization, supplier, system or amount is described.
+Short, practical documents. Each one states the goal, the method, the measures and how to prove it works. They are written fresh and generalized: no organization, supplier, system or amount is described.
 
 ## Templates
 
-Downloadable files in [templates/](templates/): an IT budget sheet, a KPI sheet, a change request, a vendor review checklist, and the migration set (cutover runbook, tolerance matrix, parity checklist, user announcement).
+Downloadable files in [templates/](templates/): an IT budget sheet, a KPI sheet, a change request, a vendor review checklist, a major incident runbook, a post-incident review, and the migration set (cutover runbook, tolerance matrix, parity checklist, user announcement).
 
 ## Method notes
 
@@ -65,13 +72,13 @@ Coursework from an MSc in Computer Engineering, presented as such: [academic](ac
 
 ## Related
 
-- [enterprise-infrastructure-lab](https://github.com/UmutBecan/enterprise-infrastructure-lab): layered architecture, quality engineering and agent-engine design for a small engineering lab.
+- [enterprise-infrastructure-lab](https://github.com/UmutBecan/enterprise-infrastructure-lab): short reference designs and a restore drill you can run in a minute. Its [backup capacity incident](https://github.com/UmutBecan/enterprise-infrastructure-lab/blob/main/docs/backup-capacity-incident.md) is a worked incident example.
 - [security-operations-toolkit](https://github.com/UmutBecan/security-operations-toolkit): defensive, read-only checks for a domain's external security posture.
 - [Korantix](https://korantix.io): domain and e-mail security monitoring.
 
 ## About
 
-Umut Becan. IT infrastructure, security and service operations. [LinkedIn](https://www.linkedin.com/in/umutbecan) Contact: destek@korantix.io
+Umut Becan. IT infrastructure, security and service operations. Questions or work enquiries: [LinkedIn](https://www.linkedin.com/in/umutbecan).
 
 ## Sanitization
 
