@@ -17,7 +17,14 @@ Not for: very large migrations that need several waves over months. For those, s
 
 ## Plan the window in one command
 
-[`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. It reads a CSV of mailboxes and drives (`id,business_unit,mailbox_gb,items,drive_gb`), the [tolerance matrix](../../templates/business-unit-tolerance-matrix.csv) (tier, wave and maximum outage per unit), and your own numbers.
+[`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. Get the files first:
+
+```bash
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/microsoft-365-weekend-migration
+```
+
+The tool reads a CSV of mailboxes and drives (`id,business_unit,mailbox_gb,items,drive_gb`), the [tolerance matrix](../../templates/business-unit-tolerance-matrix.csv) (tier, wave and maximum outage per unit), and your own numbers.
 
 **The throughput numbers must come from your own rehearsal.** The tool has no built-in speed and quotes no vendor figure. Run a timed rehearsal with a representative sample, at the concurrency you intend to use on the night, and pass the measured aggregate GB/hour for mail and for files. The 10 and 20 below are placeholders for the sample, not a benchmark and not a Microsoft number.
 
@@ -117,6 +124,6 @@ Source of the method: [Weekend mail and file migration](../../case-studies/09-we
 
 Adapt the templates to your tenant and your window. Keep one shared migration table (user, mailbox status, drive status, device status, open problem) as the single source of truth, as the case study describes.
 
-For advice or a review of your plan, contact: destek@korantix.io (see the root [README](../../README.md) for the author).
+For advice or a review of your plan, message me on [LinkedIn](https://www.linkedin.com/in/umutbecan) (see the root [README](../../README.md) for the author).
 
 Related: [mail and collaboration migration playbook](../../playbooks/mail-and-collaboration-migration.md), [migration project catalog](../../playbooks/migration-project-catalog.md). Turkish overview: [README.tr.md](../../README.tr.md).

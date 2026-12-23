@@ -1,6 +1,6 @@
 # IT Yönetimi Playbook'ları (Türkçe özet)
 
-Bu depo, yirmi yıllık kurumsal BT operasyonu deneyiminden çıkardığım çalışma notlarını ve şablonları içeriyor. Ana içerik İngilizce; burada ne bulacağınızı kısaca anlatıyorum.
+Bu depo, 2004'ten beri (2010'dan itibaren tam zamanlı) yaptığım BT işlerinden çıkardığım çalışma notlarını ve şablonları içeriyor. Ana içerik İngilizce; burada ne bulacağınızı kısaca anlatıyorum.
 
 Hiçbir kurum, tedarikçi, sistem, tutar veya kişi adı yok. Notlar genel yöntemi anlatıyor, kimsenin iç yapısını değil.
 
