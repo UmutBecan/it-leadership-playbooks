@@ -10,7 +10,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/weekend-migration-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-dark.svg">
-  <img alt="Days before: fill in the business-unit tolerance matrix, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, and tell users twice. In the window: move mail and files in batches, compare old and new with the parity checklist, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service. The cutover runbook covers the whole window." src="docs/assets/weekend-migration-light.svg" width="880">
+  <img alt="Days before: fill in the business-unit tolerance matrix, compare the old and the new service with the parity checklist, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, tell users twice, and fill in the cutover runbook. In the window: move mail and files in batches and verify them, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service." src="docs/assets/weekend-migration-light.svg" width="880">
 </picture>
 
 ## What it is

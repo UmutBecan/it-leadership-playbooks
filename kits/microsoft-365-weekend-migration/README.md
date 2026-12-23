@@ -16,7 +16,7 @@ Not for: very large migrations that need several waves over months. For those, s
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../../docs/assets/weekend-migration-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="../../docs/assets/weekend-migration-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/weekend-migration-dark.svg">
-  <img alt="Days before: fill in the business-unit tolerance matrix, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, and tell users twice. In the window: move mail and files in batches, compare old and new with the parity checklist, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service. The cutover runbook covers the whole window." src="../../docs/assets/weekend-migration-light.svg" width="880">
+  <img alt="Days before: fill in the business-unit tolerance matrix, compare the old and the new service with the parity checklist, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, tell users twice, and fill in the cutover runbook. In the window: move mail and files in batches and verify them, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service." src="../../docs/assets/weekend-migration-light.svg" width="880">
 </picture>
 
 ## First minute
@@ -106,7 +106,7 @@ These come before the case study on purpose. The MX record change is the moment 
 | | What to write down | Where it lives in the kit |
 |---|---|---|
 | **Decision** | One named person makes the go/no-go call. Name them and the time in the runbook header. | Runbook: "Change approver / decision maker", "Point of no return" |
-| **Validation step** | Before the MX change: counts, sizes and permissions checked, and a smoke test with named users from several business units. | Runbook steps 4, 6 and 7; [parity checklist](../../templates/parity-checklist.md) |
+| **Validation step** | Before the MX change: counts, sizes and permissions checked, and a smoke test with named users from several business units. | Runbook steps 4, 5 and 6; [parity checklist](../../templates/parity-checklist.md) |
 | **Rollback condition** | Set the criteria and a point-of-no-return time before the window opens. If a criterion is missed, roll back; do not extend hoping. | Runbook: "Point of no return", "Rollback steps"; [project migration method](../../playbooks/project-migration-method.md) |
 
 Go/no-go before the MX cutover. Suggested criteria to adapt (these are template guidance, not results from a past project). Go only if all are true:

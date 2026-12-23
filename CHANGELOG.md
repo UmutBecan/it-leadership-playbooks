@@ -6,6 +6,7 @@ Keep a Changelog format; Semantic Versioning for tagged releases. Dates are Euro
 ### Added
 - Templates: major incident runbook and post-incident review.
 - Diagram of the weekend migration with the file for each step, in the README and the kit.
+- Cutover runbook: the go/no-go decision comes before the switch, as the migration kit says, and a check follows the switch.
 ### Removed
 - Compiled Python files (`__pycache__`), which held absolute paths from the author's machine; a `.gitignore` keeps them out.
 ### Changed
