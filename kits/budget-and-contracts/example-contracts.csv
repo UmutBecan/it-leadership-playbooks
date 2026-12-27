@@ -1,0 +1,10 @@
+service,entity,budget_line,owner,annual_value,end_date,notice_days,auto_renews,offers_days,approvals_days,preparation_days,price_change_pct,term_years,smaller_units_pct,smaller_increase_pct,smaller_one_off,change_annual,change_increase_pct,change_one_off,change_parallel_months,note
+Hosting,Entity A,Hosting,Infrastructure lead,240000,2027-12-31,90,yes,60,50,40,8,3,15,5,10000,190000,5,70000,3,"Example, invented"
+"Office licences, entity A",Entity A,Office licences A,Service desk lead,18691.2,2028-01-31,30,yes,20,25,15,4,,,,,,,,,"Example, invented"
+"Office licences, entity B",Entity B,Office licences B,Service desk lead,6480,2028-01-31,30,yes,20,25,15,4,,,,,,,,,"Example, invented"
+Internet lines,Entity A,Internet lines,Network lead,23400,2027-10-31,60,yes,30,25,20,3,,,,,,,,,"Example, invented"
+Endpoint protection,Entity A,Endpoint protection,Security lead,6528,2027-06-30,90,yes,20,25,15,6,,,,,,,,,"Example, invented"
+Backup service,Entity A,Backup service,Infrastructure lead,15456,2027-09-30,60,no,30,25,30,5,,,,,,,,,"Example, invented"
+Security monitoring,Entity A,Security monitoring,Security lead,28800,2028-03-31,90,yes,45,50,30,4,,,,,,,,,"Example, invented"
+Printer service,Entity B,Printer service,Service desk lead,4560,2027-12-31,30,no,15,20,10,2,,,,,,,,,"Example, invented"
+Service desk tool,Entity B,Service desk tool,Service desk lead,3360,2027-08-31,30,yes,20,20,10,5,,,,,,,,,"Example, invented"

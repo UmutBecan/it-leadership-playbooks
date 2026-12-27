@@ -25,6 +25,8 @@ The aim is to get the service that was bought, at the price that was agreed, wit
 
 For each supplier, record the service, owner, contract dates, renewal notice period, value, service levels, access granted, last review and risks. The register feeds the budget and the audit evidence.
 
+To turn the register into dates and cost, use the [budget and contract workbook](../kits/budget-and-contracts/README.md): notice deadline, start date and status per contract, and the whole-term cost of staying, renewing smaller or changing provider. A script does the same from a CSV file.
+
 ## Good practice
 
 - One internal owner per supplier, so someone is always accountable.
