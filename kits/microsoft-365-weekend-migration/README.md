@@ -28,6 +28,10 @@ Not for: very large migrations that need several waves over months. For those, s
 
 If your migration tool supports incremental sync, start the mail batches and file copies days before the window, while MX still points to the old service. Then only the changes have to move in the window. In that case give `window_plan.py` the size still to be copied in the window, not the full mailbox and drive sizes.
 
+## Check file shares before you plan
+
+If files move from a Windows file share, run [`Test-ShareForSharePoint.ps1`](file-share-check.md) first. It lists the paths and names SharePoint and OneDrive refuse, and shows size and age for each top-level folder so owners can leave old data out. The size that remains is the `drive_gb` for `window_plan.py` below.
+
 ## Mail records before and after the MX change
 
 The [cutover runbook](../../templates/cutover-runbook-template.md) has a block named "Mail moves only": what to prepare in DNS before the window, and what to check after the MX change. Some of it depends on the migration method, so read the Microsoft page for yours:
