@@ -98,7 +98,7 @@ What the script could not read, or was not given, is shown as unknown:
 
 - In `folders.csv` the cell says `unknown (at least 12)`, and `Fully checked` says `no`. On the screen it is `>=12`, or `unknown` when nothing is known.
 - The total says `size unknown, at least 1.2 GB`, and the verdict is `SCAN INCOMPLETE` with exit code 2.
-- A list row that cannot be used, for example one with a blank path or a stray quote, may belong to any folder. Every folder then says `no` and `unknown (at least ...)` until the row is corrected; `issues.csv` names the row. A row outside `-SourceRoot` is reported but does not change the folders.
+- A list row that cannot be used, for example one with a blank path or a stray quote, may belong to any folder. Every folder then says `no` and `unknown (at least ...)` until the row is corrected; `issues.csv` names the row. A row outside `-SourceRoot` is reported but does not change the folders. If no row can be used, the screen says so and counts the rows outside `-SourceRoot`: compare that folder with the paths in the list.
 - A file without a modified date does not stop the check of names. Its age is unknown in the row, and the verdict line gives the number of such files.
 - In a file list, a row without a size counts as a folder only if the list has something in it, if the type column says so, or if the row also has no date and no extension.
 
@@ -197,12 +197,13 @@ Run it with an account that can read every folder. Use a server with .NET Framew
 
 ## Tests
 
-`tests/test_share_for_sharepoint.ps1` at the root of the repository builds its own files, including names such as `CON` and names with a trailing space, and compares the results with robocopy and with a separate file list. It also checks that the example output on this page is current. `tests/test_share_for_sharepoint_extra.ps1` tries to place the output folder inside the source by junction, `\\localhost`, `\\?\` and short name, and covers links, blank values, pasted addresses and the list command above. `tests/test_share_for_sharepoint_lists.ps1` covers lists with unusable rows, names from Linux that Windows does not allow, and a Turkish regional format. Run all three on Windows; the automatic check of this repository runs only the Python tests.
+`tests/test_share_for_sharepoint.ps1` at the root of the repository builds its own files, including names such as `CON` and names with a trailing space, and compares the results with robocopy and with a separate file list. It also checks that the example output on this page is current. `tests/test_share_for_sharepoint_extra.ps1` tries to place the output folder inside the source by junction, `\\localhost`, `\\?\` and short name, and covers links, blank values, pasted addresses and the list command above. `tests/test_share_for_sharepoint_lists.ps1` covers lists with unusable rows, names from Linux that Windows does not allow, and a Turkish regional format. `tests/test_share_for_sharepoint_noroot.ps1` covers a list in which no row can be used. Run all four on Windows; the automatic check of this repository runs only the Python tests.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_share_for_sharepoint.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_share_for_sharepoint_extra.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_share_for_sharepoint_lists.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_share_for_sharepoint_noroot.ps1
 ```
 
 Next: [plan the window](README.md#plan-the-window-in-one-command) with the cleaned sizes. For the copy itself, see [file server and DFS migration](../../playbooks/file-server-and-dfs-migration.md).

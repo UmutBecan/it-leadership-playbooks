@@ -769,11 +769,17 @@ if ($sum.NotChecked) { $verdict = 'SCAN INCOMPLETE'; $code = 2 }
 elseif ($sum.Blocking) { $verdict = 'BLOCKING ISSUES'; $code = 1 }
 else { $verdict = 'NO BLOCKING ISSUE'; $code = 0 }
 if ($sum.NoDate) { $verdict += " (age unknown for $(& $fmt $sum.NoDate) file$(if ($sum.NoDate -ne 1) { 's' }))" }
-$sizeUnknown = $partial -or $sum.NoSize -gt 0
+$sizeUnknown = $partial -or $sum.NoSize -gt 0 -or $itemCount -eq 0
 $sizeText = if ($sizeUnknown) { "size unknown, at least $(& $gb $sum.Bytes) GB," } else { "$(& $gb $sum.Bytes) GB" }
 "VERDICT: $verdict"
 "         $blockedFolders of $folderCount top-level folders have blocking issues$(if ($openFolders) { ", $openFolders not fully checked" })$(if ($stats[$rootName].Blocking) { '; so does the source folder itself' })"
-if ($itemCount -eq 0) { '         nothing was found in the source: it is empty, or this account cannot see its content' }
+if ($itemCount -eq 0 -and $badRows.Count) {
+    # Rows are there, so the source is not known to be empty.
+    $away = @($badRows | Where-Object { $_[1] -eq 'outside -SourceRoot' }).Count
+    "         nothing in the list could be checked: $(& $fmt $badRows.Count) row$(if ($badRows.Count -ne 1) { 's' }) could not be used$(if ($away) { ", $(& $fmt $away) of them outside -SourceRoot" }). See issues.csv"
+    if ($away) { '         Check -SourceRoot against the paths in the list.' }
+}
+elseif ($itemCount -eq 0) { '         nothing was found in the source: it is empty, or this account cannot see its content' }
 ''
 "Source:    $display$(if ($tree) { ' (from file list)' })"
 "Target:    $tenant$target"
