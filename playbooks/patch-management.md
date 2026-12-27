@@ -49,3 +49,5 @@ Some systems cannot be updated on time, because of vendor support or uptime need
 ## Evidence for auditors
 
 The inventory, the target times, the monthly compliance reports and the exception register answer most audit questions without extra work.
+
+The [patch evidence kit](../kits/patch-evidence/README.md) builds that monthly report for Windows, Debian and Ubuntu servers. It covers steps 6 and 7 of the cycle and shows the servers that sent no report.
