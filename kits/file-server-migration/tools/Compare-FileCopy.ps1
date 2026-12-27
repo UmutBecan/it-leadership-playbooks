@@ -58,6 +58,7 @@ function Stop-Input([string]$Message) {
 
 function Get-PlainPath([string]$Path, [string]$Name) {
     if (-not $Path) { Stop-Input "-$Name is required." }
+    if ($Path.Contains('"')) { Stop-Input "-$Name contains a quotation mark. From cmd.exe or a scheduled task, do not end a quoted path with a backslash." }
     if ($Path.StartsWith('\\?\UNC\', 'OrdinalIgnoreCase')) { $Path = '\\' + $Path.Substring(8) }
     elseif ($Path.StartsWith('\\?\')) { $Path = $Path.Substring(4) }
     $provider = $null; $drive = $null
@@ -77,6 +78,145 @@ function Join-Tree([string]$Root, [string]$Relative) { return $Root + '\' + $Rel
 
 function Test-Inside([string]$Path, [string]$Folder) {
     return ($Path + '\').StartsWith($Folder + '\', 'OrdinalIgnoreCase')
+}
+
+# ---------- Is it the same folder? ----------
+
+# One folder can have many paths: a junction, a subst drive, a short name, a network path, a DFS namespace.
+# Text cannot show that. The volume serial number and the file number on that volume can.
+if (-not ('FileCopyCheck.Native' -as [type])) {
+    Add-Type -Namespace FileCopyCheck -Name Native -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, Pack = 4, CharSet = CharSet.Unicode)]
+public struct FindData {
+    public uint Attributes; public long Created; public long Accessed; public long Written;
+    public uint SizeHigh; public uint SizeLow; public uint ReparseTag; public uint Reserved;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string ShortName;
+}
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+struct HandleData {
+    public uint Attributes; public long Created; public long Accessed; public long Written;
+    public uint Serial; public uint SizeHigh; public uint SizeLow; public uint Links; public uint IndexHigh; public uint IndexLow;
+}
+public struct Identity { public uint Serial; public ulong Index; public long Created; public string Final; }
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern IntPtr FindFirstFileW(string path, out FindData data);
+[DllImport("kernel32.dll")]
+static extern bool FindClose(IntPtr handle);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern IntPtr CreateFileW(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+[DllImport("kernel32.dll")]
+static extern bool GetFileInformationByHandle(IntPtr handle, out HandleData data);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+static extern uint GetFinalPathNameByHandleW(IntPtr handle, System.Text.StringBuilder path, uint size, uint flags);
+[DllImport("kernel32.dll")]
+static extern bool CloseHandle(IntPtr handle);
+public static bool IsLink(string path) {
+    FindData data;
+    IntPtr handle = FindFirstFileW(path, out data);
+    if (handle == new IntPtr(-1)) throw new System.ComponentModel.Win32Exception();
+    FindClose(handle);
+    return (data.ReparseTag & 0x20000000) != 0;   // "name surrogate" bit: the item stands for another path
+}
+public static bool Identify(string path, out Identity id) {
+    id = new Identity();
+    // No access right is requested, others may do anything meanwhile, and links are followed.
+    IntPtr handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+    if (handle == new IntPtr(-1)) return false;
+    try {
+        HandleData data;
+        if (!GetFileInformationByHandle(handle, out data) || data.Serial == 0) return false;
+        id.Serial = data.Serial; id.Index = ((ulong)data.IndexHigh << 32) | data.IndexLow; id.Created = data.Created;
+        System.Text.StringBuilder text = new System.Text.StringBuilder(32768);
+        uint length = GetFinalPathNameByHandleW(handle, text, 32768, 0);
+        id.Final = length > 0 && length < 32768 ? text.ToString() : "";
+        return true;
+    }
+    finally { CloseHandle(handle); }
+}
+'@
+}
+
+function Get-FolderIdentity([string]$Path) {
+    # Returns $null when the folder cannot be opened or its server gives no volume number.
+    $data = New-Object FileCopyCheck.Native+Identity
+    if (-not [FileCopyCheck.Native]::Identify($Path, [ref]$data)) { return $null }
+    return $data
+}
+
+function Compare-Identity($First, $Second, [bool]$BothLocal = $false) {
+    # Returns 'same', 'different' or 'unknown'.
+    if ($null -eq $First -or $null -eq $Second) { return 'unknown' }
+    $noIndex = $First.Index -eq 0 -or $First.Index -eq [uint64]::MaxValue
+    $sameIndex = $First.Index -eq $Second.Index
+    if ($First.Serial -eq $Second.Serial) {
+        if ($noIndex -or $Second.Index -eq 0 -or $Second.Index -eq [uint64]::MaxValue) { return 'unknown' }
+        if ($sameIndex) { return 'same' }
+        return 'different'
+    }
+    # Some servers invent a volume number for each share, so one folder can show two of them. Local disks do not.
+    if (-not $BothLocal -and $sameIndex -and -not $noIndex -and $First.Created -eq $Second.Created) { return 'unknown' }
+    return 'different'
+}
+
+function Get-FolderChain([string]$Path) {
+    # The folder and every folder above it, with all links resolved. $null stands for one that cannot be identified.
+    $ids = New-Object 'Collections.Generic.List[object]'
+    $first = Get-FolderIdentity $Path
+    $ids.Add($first)
+    $toVolumeRoot = $false
+    if ($null -ne $first -and $first.Final -match '^\\\\\?\\(UNC\\[^\\]+\\[^\\]+|[A-Za-z]:)') {
+        $top = $Matches[0]
+        $toVolumeRoot = $top.EndsWith(':')
+        $current = $first.Final.TrimEnd('\')
+        while ($current.Length -gt $top.Length) {
+            $current = $current.Substring(0, $current.LastIndexOf('\'))
+            $ids.Add((Get-FolderIdentity ($current + '\')))
+        }
+    }
+    return [pscustomobject]@{ Ids = $ids.ToArray(); ToVolumeRoot = $toVolumeRoot }
+}
+
+function Test-InChain($Chain, $Folder) {
+    foreach ($id in $Chain.Ids) { if ((Compare-Identity $id $Folder) -ceq 'same') { return $true } }
+    return $false
+}
+
+function Test-OutsideTree($Chain, $Tree) {
+    # True only when it is proven that the folder with this chain is outside the tree.
+    $root = $Tree.Ids[0]
+    $local = $Chain.ToVolumeRoot -and $Tree.ToVolumeRoot
+    foreach ($id in $Chain.Ids) { if ((Compare-Identity $id $root $local) -cne 'different') { return $false } }
+    if ($Chain.ToVolumeRoot -or $Chain.Ids[0].Serial -ne $root.Serial) { return $true }
+    # Same volume, but the chain ends at a network share. The share itself may lie inside the tree,
+    # unless the tree is known to lie below the same place.
+    $top = $Chain.Ids[$Chain.Ids.Count - 1]
+    foreach ($id in $Tree.Ids) { if ((Compare-Identity $id $top) -ceq 'same') { return $true } }
+    return $false
+}
+
+function Get-ExistingFolder([string]$Path) {
+    # The deepest part of the path that exists. A link that leads nowhere counts as existing.
+    while ($true) {
+        try { [void][IO.File]::GetAttributes($Path); return $Path + '\' }
+        catch {
+            $reason = $_.Exception.GetBaseException()
+            if ($reason -isnot [IO.FileNotFoundException] -and $reason -isnot [IO.DirectoryNotFoundException]) { return $Path + '\' }
+        }
+        $cut = $Path.LastIndexOf('\')
+        if ($cut -lt 4) { return $Path + '\' }
+        $Path = $Path.Substring(0, $cut)
+    }
+}
+
+function Assert-OutDirOutside {
+    $chain = Get-FolderChain (Get-ExistingFolder $outRoot)
+    foreach ($tree in @(@('Source', $sourceChain), @('Target', $targetChain))) {
+        # A tree that has no identity makes the whole run "not proven" further down.
+        if ($null -ne $tree[1].Ids[0] -and -not (Test-OutsideTree $chain $tree[1])) {
+            Stop-Input "-OutDir '$outPlain' leads into -$($tree[0]), or it cannot be shown that it does not. Use a folder on a local disk of this computer, outside both trees."
+        }
+    }
 }
 
 # ---------- Input checks ----------
@@ -101,6 +241,17 @@ if ((Test-Inside $sourcePlain $targetPlain) -or (Test-Inside $targetPlain $sourc
 if ((Test-Inside $outPlain $sourcePlain) -or (Test-Inside $outPlain $targetPlain)) {
     Stop-Input '-OutDir is inside one of the two trees. The report must not change what it describes.'
 }
+$sourceChain = Get-FolderChain ($sourceRoot + '\')
+$targetChain = Get-FolderChain ($targetRoot + '\')
+$bothLocal = $sourceChain.ToVolumeRoot -and $targetChain.ToVolumeRoot
+$rootsAre = Compare-Identity $sourceChain.Ids[0] $targetChain.Ids[0] $bothLocal
+if ($rootsAre -ceq 'same') {
+    Stop-Input 'Source and Target are the same folder, reached by two paths (same volume serial number and folder number). A disk clone with the same serial number also looks like this.'
+}
+if ($rootsAre -ceq 'different' -and ((Test-InChain $sourceChain $targetChain.Ids[0]) -or (Test-InChain $targetChain $sourceChain.Ids[0]))) {
+    Stop-Input 'Source and Target are the same folder, or one is inside the other, reached by another path.'
+}
+Assert-OutDirOutside
 if ($Delimiter -ne ',' -and $Delimiter -ne ';') { Stop-Input "-Delimiter must be ',' or ';'." }
 
 $samplePercent = 0.0
@@ -138,8 +289,10 @@ if ($ExcludeList) {
         $text = $line.Trim()
         if (-not $text -or $text.StartsWith('#')) { continue }
         if ($text.IndexOf([char]0xFFFD) -ge 0) { Stop-Input '-ExcludeList must be saved as UTF-8.' }
+        # Only * and ? are wildcards: [ ] and ` are common in file names.
+        $escaped = $text.Replace('`', '``').Replace('[', '`[').Replace(']', '`]')
         # CultureInvariant: under a Turkish locale the default would not match FILE with file.
-        $pattern = New-Object Management.Automation.WildcardPattern($text, 'IgnoreCase, CultureInvariant')
+        $pattern = New-Object Management.Automation.WildcardPattern($escaped, 'IgnoreCase, CultureInvariant')
         $exclusions.Add([pscustomobject]@{ Text = $text; Pattern = $pattern; Hits = 0 })
     }
 }
@@ -149,6 +302,8 @@ if ($ExcludeList) {
 $counts = New-Object 'Collections.Generic.Dictionary[string,int]'
 $unchecked = New-Object 'Collections.Generic.List[string]'     # first few items that could not be checked
 $uncheckedCount = 0
+$excluded = New-Object 'Collections.Generic.List[string]'      # first few items excluded on purpose
+$excludedCount = 0
 $differenceCount = 0
 $permissionCount = 0
 
@@ -181,7 +336,7 @@ function Add-Unchecked([string]$Relative, [string]$Kind, [string]$Detail) {
 function Format-Utc([DateTime]$Time) { return $Time.ToString('yyyy-MM-ddTHH:mm:ssZ', $Invariant) }
 
 # Kinds that mean "not proven" instead of "different".
-$incompleteKinds = @('Unreadable', 'LinkNotFollowed', 'NotHashed', 'NameClash')
+$incompleteKinds = @('Unreadable', 'LinkNotFollowed', 'NotHashed', 'NameClash', 'SameFolder', 'IdentityUnknown')
 
 function Add-Difference([string]$Relative, [string]$Kind, $SourceItem, $TargetItem, [string]$Detail) {
     $cells = @($Relative, $Kind, '', '', '', '', $Detail)
@@ -206,28 +361,6 @@ function Get-Reason($ErrorRecord) { return $ErrorRecord.Exception.GetBaseExcepti
 function Test-Link($Item) {
     # Junctions and symbolic links are reparse points, but so are deduplicated and cloud files.
     # Only the reparse tag tells them apart, and .NET Framework does not show it.
-    if (-not ('FileCopyCheck.Native' -as [type])) {
-        Add-Type -Namespace FileCopyCheck -Name Native -MemberDefinition @'
-[StructLayout(LayoutKind.Sequential, Pack = 4, CharSet = CharSet.Unicode)]
-public struct FindData {
-    public uint Attributes; public long Created; public long Accessed; public long Written;
-    public uint SizeHigh; public uint SizeLow; public uint ReparseTag; public uint Reserved;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string ShortName;
-}
-[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-static extern IntPtr FindFirstFileW(string path, out FindData data);
-[DllImport("kernel32.dll")]
-static extern bool FindClose(IntPtr handle);
-public static bool IsLink(string path) {
-    FindData data;
-    IntPtr handle = FindFirstFileW(path, out data);
-    if (handle == new IntPtr(-1)) throw new System.ComponentModel.Win32Exception();
-    FindClose(handle);
-    return (data.ReparseTag & 0x20000000) != 0;   // "name surrogate" bit: the item stands for another path
-}
-'@
-    }
     return [FileCopyCheck.Native]::IsLink($Item.FullName)
 }
 
@@ -259,7 +392,12 @@ function Join-Name([string]$Folder, [string]$Name) {
 
 function Test-Excluded([string]$Relative, [string]$Name) {
     foreach ($rule in $exclusions) {
-        if ($rule.Pattern.IsMatch($Name) -or $rule.Pattern.IsMatch($Relative)) { $rule.Hits++; return $true }
+        if ($rule.Pattern.IsMatch($Name) -or $rule.Pattern.IsMatch($Relative)) {
+            $rule.Hits++
+            $script:excludedCount++
+            if ($excluded.Count -lt $ListLimit) { $excluded.Add($Relative) }
+            return $true
+        }
     }
     return $false
 }
@@ -437,6 +575,9 @@ function Compare-Trees {
     # An explicit stack instead of recursion, so that depth is not limited by PowerShell.
     $folders = New-Object 'Collections.Generic.Stack[object]'
     $folders.Push(@('', $true, $true))
+    if ($rootsAre -ceq 'unknown') {
+        Add-Difference '.' 'IdentityUnknown' $null $null 'could not find out whether Source and Target are two different folders or one folder reached by two paths'
+    }
     if ($Permissions) { Compare-Permissions '.' (New-Object IO.DirectoryInfo($sourceRoot + '\')) (New-Object IO.DirectoryInfo($targetRoot + '\')) }
 
     while ($folders.Count -gt 0) {
@@ -485,6 +626,12 @@ function Compare-Trees {
             elseif ($isLink) { Add-Difference $relative 'LinkNotFollowed' $a $b 'junction or symbolic link on at least one side; what it points to was not compared' }
             elseif ($a.GetType() -ne $b.GetType()) { Add-Difference $relative 'TypeDiffers' $a $b 'a file on one side, a folder on the other' }
             else {
+                if ($a -is [IO.DirectoryInfo] -and $rootsAre -ceq 'different') {
+                    # For example a DFS link, which does not look like a link.
+                    $foldersAre = Compare-Identity (Get-FolderIdentity ($a.FullName + '\')) (Get-FolderIdentity ($b.FullName + '\')) $bothLocal
+                    if ($foldersAre -ceq 'same') { Add-Difference $relative 'SameFolder' $a $b 'both paths lead to one folder; nothing below it was compared'; continue }
+                    if ($foldersAre -ceq 'unknown') { Add-Difference $relative 'IdentityUnknown' $a $b 'could not find out whether these are two different folders' }
+                }
                 if ($Permissions) { Compare-Permissions $relative $a $b }
                 if ($a -is [IO.FileInfo]) { Compare-File $relative $a $b }
                 else { $below.Add(@($relative, $true, $true)) }
@@ -558,11 +705,19 @@ function Get-SignOff {
     if ($Permissions) { '- Whether inherited entries were applied to every item below the top folder; audit entries; share permissions; effective access of a user.' }
     else { '- Permissions and owners.' }
     '- Alternate data streams, file attributes, folder times, creation times, short names, hard links, quotas.'
+    '- Upper and lower case of names. "Plan.txt" and "PLAN.TXT" count as the same name.'
     if (-not $CopyStarted) { '- Whether a difference is a change made on the source after the copy (no -CopyStarted given).' }
     if ($exclusions.Count) {
         '- Items excluded on purpose, with everything below them:'
         ''
         foreach ($rule in $exclusions) { "      $($rule.Text)  ($($rule.Hits) items)" }
+        if ($excludedCount) {
+            ''
+            "  Excluded items ($excludedCount):"
+            ''
+            foreach ($line in $excluded) { "      $line" }
+            if ($excludedCount -gt $excluded.Count) { "      ... and $($excludedCount - $excluded.Count) more" }
+        }
     }
     ''
     '## Decision'
@@ -581,6 +736,7 @@ foreach ($name in $reportNames) {
 $differencesFile = $null; $permissionsFile = $null
 try {
     [void][IO.Directory]::CreateDirectory($outRoot)
+    Assert-OutDirOutside    # again, now that the whole path exists
     $differencesFile = New-Report 'differences.csv' @('RelativePath', 'Kind', 'SourceSize', 'TargetSize', 'SourceTimeUtc', 'TargetTimeUtc', 'Detail')
     if ($Permissions) { $permissionsFile = New-Report 'permissions.csv' @('RelativePath', 'Kind', 'Account', 'SourceValue', 'TargetValue', 'Detail') }
 }
@@ -604,6 +760,10 @@ try {
     else { $exitCode = 0; $verdict = 'MATCH for the checks requested' }
     if (-not $HashAll) { $verdict += $(if ($HashSample) { ' (content: sample only)' } else { ' (content was NOT checked)' }) }
 
+    if ($excludedCount) { $verdict += " ($excludedCount items excluded)" }
+
+    # First finish the CSV files: a sign-off must not stand beside a list that was cut off, for example by a full disk.
+    foreach ($file in $differencesFile, $permissionsFile) { if ($file) { $file.Dispose() } }
     $lines = [string[]]@(Get-SignOff)
     [IO.File]::WriteAllLines((Join-Tree $outRoot 'signoff.md'), $lines, (New-Object Text.UTF8Encoding($true)))
 }
@@ -612,7 +772,7 @@ catch {
     exit 2
 }
 finally {
-    foreach ($file in $differencesFile, $permissionsFile) { if ($file) { $file.Dispose() } }
+    foreach ($file in $differencesFile, $permissionsFile) { if ($file) { try { $file.Dispose() } catch { Write-Verbose "$_" } } }
     $sha.Dispose()
 }
 

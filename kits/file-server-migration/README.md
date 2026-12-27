@@ -65,6 +65,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Compare-FileCopy
 - Alternate data streams, attributes such as read-only and hidden, folder times, creation times, hard links and quotas.
 - **Files that change during the run.** Sizes and times come from the folder listing, which can lag for a file that is open for writing. Make the source read-only first.
 - What a junction or symbolic link points to. Links are listed, not followed.
+- **Upper and lower case of names.** `Plan.txt` and `PLAN.TXT` count as the same name. This matters if the target is case-sensitive.
 
 If you only need sizes and hashes, [`rclone check`](https://rclone.org/commands/rclone_check/) does that. This script adds permissions, "changed since the copy started" and the sign-off.
 
@@ -87,7 +88,7 @@ If there is no `signoff.md`, the run did not finish. PowerShell itself rejects a
 | `-HashAll` | Compare the content of every file. |
 | `-Permissions` | Compare owner, inheritance setting and explicit entries. |
 | `-CopyStarted 2026-03-13T18:00` | Local time the last copy pass started. Files written on the source after that are reported as `ChangedSinceCopy`: copy them again, the copy was not wrong. |
-| `-ExcludeList file.txt` | UTF-8 text file, one wildcard pattern per line, matched against the name and the relative path; `#` starts a comment. An excluded folder is excluded with everything below it. Every pattern and its hits are printed in the sign-off. |
+| `-ExcludeList file.txt` | UTF-8 text file, one wildcard pattern per line, matched against the name and the relative path; `#` starts a comment. Only `*` and `?` are wildcards, so `report[1].txt` means exactly that name. An excluded folder is excluded with everything below it. The result line counts the excluded items; the sign-off prints every pattern with its hits and the first 20 items. |
 | `-Delimiter ';'` | For Excel in locales that use a semicolon. |
 
 ## Before you run it
@@ -95,7 +96,10 @@ If there is no `signoff.md`, the run did not finish. PowerShell itself rejects a
 - Run it once per share, with an account that can read both trees, in an elevated window. What it cannot read is listed as `Unreadable`, never skipped.
 - With `-Permissions`, run it **on the new server**. Accounts are looked up on the computer where the script runs, and a local group of the old server still resolves on the old server.
 - robocopy does not copy permissions by default (its default is `/COPY:DAT`); `/COPY:DATSO` adds permissions and owner ([Microsoft: robocopy](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/robocopy)).
-- `-OutDir` must be outside both trees, and must not hold an earlier report. The check compares path text, so it cannot see that a local path and a network path are the same folder.
+- `-Target` must be the new server's own path, not a DFS namespace path: a namespace can still lead to the old server, and then you compare the source with itself.
+- The script refuses two paths to one folder (junction, `subst` drive, network path) by comparing the volume serial number and the folder number. A server that does not give these numbers gets `IdentityUnknown` and exit code 2. A server that gives wrong numbers can defeat the check, and a disk clone that kept its serial number is refused although it is a real copy.
+- `-OutDir` must be outside both trees, also when a junction or a network path leads there, and must not hold an earlier report. Use a folder on a local disk. If the script cannot show that the folder is outside, it stops with exit code 3 and writes nothing.
+- From `cmd.exe` or a scheduled task, do not end a quoted path with a backslash: `"D:\Shares\"` swallows the arguments after it.
 - The reports contain file and account names. Treat them as internal. A name that starts with `=`, `+`, `-` or `@` gets a leading `'` in the CSV, so that a spreadsheet does not run it as a formula.
 
 ## How to read the kinds
@@ -111,6 +115,8 @@ If there is no `signoff.md`, the run did not finish. PowerShell itself rejects a
 | `NotHashed` | Offline or cloud-only file. Reading it would recall it. Gives exit code 2. |
 | `LinkNotFollowed` | Junction or symbolic link. Gives exit code 2 until you exclude it on purpose; compare the place it points to separately. |
 | `NameClash` | Two names in one folder differ only in upper and lower case. Gives exit code 2. |
+| `SameFolder` | Below the top, both paths lead to one folder, for example through a DFS link. Nothing below it is compared. Gives exit code 2. |
+| `IdentityUnknown` | The script could not find out whether two paths are two folders or one. Gives exit code 2. |
 
 ## How long it takes
 
@@ -125,15 +131,18 @@ Measured once on 50,000 file pairs of 2 KB each (100,000 files in 1,000 folders)
 
 One Windows 11 desktop (Ryzen 7 3700X), both trees on the same local NVMe disk, antivirus on, other work running at the same time. This is not a figure for a file server: small files cost mostly the opening, large files the reading, and a network share adds its own delay. Time a run on one of your own shares before you plan it into a cutover window.
 
+The table is older than the check for one folder reached by two paths. In a run on the same computer with 1,000 folder pairs and 20,000 file pairs, that check added 2 to 4 seconds to about 26.
+
 ## Tests
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-CompareFileCopy.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-FolderIdentity.ps1
 ```
 
-One planted fault per run, no administrator rights needed, no test framework. It covers a flipped byte, locked and denied items, a path over 400 characters, Turkish names, names ending in a space or a dot, a real robocopy run, and the same report under three locales. Two checks need more rights (changed owner, symbolic link to a file) and are printed as `SKIP` when the account does not have them.
+One planted fault per run, no administrator rights needed, no test framework. It covers a flipped byte, locked and denied items, a path over 400 characters, Turkish names, names ending in a space or a dot, a real robocopy run, and the same report under three locales. Two checks need more rights (changed owner, symbolic link to a file) and are printed as `SKIP` when the account does not have them. The second file covers one folder reached by two paths, reports that would land inside a tree, exclusions, and a report that cannot be finished. A server without folder numbers, and a DFS link below the top, are simulated there with a changed copy of the script.
 
-Not tested: domain accounts, a NAS or other non-Windows target, deduplicated volumes, Windows Server releases before the one on the CI runner, and a computer with long path support switched off.
+Not tested: domain accounts, a real DFS namespace, a NAS or other non-Windows target, deduplicated volumes, Windows Server releases before the one on the CI runner, and a computer with long path support switched off.
 
 ## Where it fits
 
