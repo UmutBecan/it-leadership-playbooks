@@ -19,6 +19,7 @@ import sys
 import unicodedata
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from typing import NamedTuple
 
 INPUT_ERROR = 3
 NO_DEPENDENCY = {"", "-", "none", "n/a"}
@@ -42,6 +43,13 @@ class InputError(Exception):
     """Bad input (shown to the user, not a crash)."""
 
 
+class Columns(NamedTuple):
+    """What the header of a file held: the fields that were found, and the headings nobody read."""
+    delimiter: str
+    found: frozenset
+    unused: list
+
+
 # --- reading ---------------------------------------------------------------
 
 def decode(path, data, encoding):
@@ -61,7 +69,7 @@ def decode(path, data, encoding):
 
 
 def read_table(path, columns, encoding="utf-8-sig"):
-    """Read a comma, semicolon or tab separated file. Returns (rows, delimiter).
+    """Read a comma, semicolon or tab separated file. Returns (rows, Columns).
 
     Each row maps the field names in `columns` to text, plus 'line'. Fields without a column are ''.
     """
@@ -69,7 +77,8 @@ def read_table(path, columns, encoding="utf-8-sig"):
     first = text.split("\n", 1)[0]
     delimiter = max(",;\t", key=lambda d: len(next(csv.reader([first], delimiter=d), [])))
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
-    header = [" ".join(h.replace('"', "").split()).casefold() for h in next(reader, [])]
+    headings = [" ".join(h.split()) for h in next(reader, [])]
+    header = [" ".join(h.replace('"', "").split()).casefold() for h in headings]
     where = {}
     for field, names in columns.items():
         found = [i for i, h in enumerate(header) if h in names]
@@ -81,7 +90,7 @@ def read_table(path, columns, encoding="utf-8-sig"):
     if "name" not in where:
         raise InputError(f"{path}: no column with the system name; use one of: "
                          + ", ".join(columns["name"]))
-    rows = []
+    rows, filled = [], set()
     try:
         for cells in reader:
             if not any(c.strip() for c in cells):
@@ -95,9 +104,12 @@ def read_table(path, columns, encoding="utf-8-sig"):
             if not row["name"]:
                 raise InputError(f"{path} line {line}: the system name is empty")
             rows.append(dict(row, line=line))
+            filled.update(i for i, c in enumerate(cells) if c.strip())
     except csv.Error as e:
         raise InputError(f"{path} line {reader.line_num}: {e}")
-    return rows, delimiter
+    unused = [f"'{h}'" if h else f"column {i + 1} (no heading)" for i, h in enumerate(headings)
+              if i not in where.values() and (h or i in filled)]
+    return rows, Columns(delimiter, frozenset(where), unused)
 
 
 def minutes(text, where):
@@ -111,7 +123,7 @@ def minutes(text, where):
 
 
 def read_systems(path, encoding="utf-8-sig"):
-    rows, delimiter = read_table(path, SYSTEM_COLUMNS, encoding)
+    rows, columns = read_table(path, SYSTEM_COLUMNS, encoding)
     if not rows:
         raise InputError(f"{path}: no systems listed")
     names = {r["name"] for r in rows}
@@ -125,7 +137,7 @@ def read_systems(path, encoding="utf-8-sig"):
             r["host"] = ""
         if r["host"] in names and r["host"] not in r["deps"]:
             r["deps"].append(r["host"])  # a virtual machine needs its host
-    return rows, delimiter
+    return rows, columns
 
 
 # --- checking --------------------------------------------------------------
@@ -134,6 +146,11 @@ def loose(name):
     """Key for 'did you mean': ignores case, spaces and the Turkish dotted and dotless i."""
     name = re.sub("[I\u0130\u0131]", "i", unicodedata.normalize("NFKC", name))
     return "".join(name.split()).casefold()
+
+
+def same(a, b):
+    """True if two names differ only in case, spaces or punctuation."""
+    return re.sub(r"[\W_]", "", loose(a)) == re.sub(r"[\W_]", "", loose(b))
 
 
 def suggestion(name, names):
@@ -168,6 +185,8 @@ def problems(systems, assumed=()):
     names = {s["name"] for s in systems}
     out = lookalikes(systems)
     out += [f"'{a}' is given to --assume-running but is also in the list." for a in assumed if a in names]
+    out += [f"'{a}' is given to --assume-running but looks like '{n}' in the list. Use the name from the list."
+            for a in assumed if a not in names for n in sorted(names) if same(a, n)]
     for s in systems:
         for d in s["deps"]:
             if d not in names and d not in assumed:
@@ -176,8 +195,9 @@ def problems(systems, assumed=()):
     for s, host in unlisted_hosts(systems, assumed):
         hint = suggestion(host, names - {s["name"]})
         if hint:
-            out.append(f"Line {s['line']}: '{s['name']}' runs on host '{host}', which is not in the list.{hint} "
-                       f"If it is another host that already runs, add --assume-running \"{host}\".")
+            other = ("" if any(same(host, n) for n in names) else
+                     f" If it is another host that already runs, add --assume-running \"{host}\".")
+            out.append(f"Line {s['line']}: '{s['name']}' runs on host '{host}', which is not in the list.{hint}{other}")
     loop = find_loop(graph(systems))
     if loop:
         out.append("Loop: " + " needs ".join(loop) + ". Nothing in it can start first. "
@@ -237,6 +257,23 @@ def wave_times(systems, order):
     return out
 
 
+def not_read(systems, columns):
+    """What the order or its target check rests on but the file did not give, in sentences."""
+    out = []
+    if "depends" not in columns.found:
+        out.append("No 'Depends on' column was found, so no dependency was read from it.")
+    if "rto" not in columns.found:
+        out.append("No 'RTO' column was found, so no recovery target was checked.")
+    elif all(s["rto"] is None for s in systems):
+        out.append("No system has a recovery target, so none was checked.")
+    return out
+
+
+def not_used(columns):
+    """One line that names every heading this script does not know, or nothing."""
+    return [f"Columns not used: {', '.join(columns.unused)}."] if columns.unused else []
+
+
 def gaps(systems, chain, assumed=(), timed=None, limit=None):
     """What is missing from the plan, in sentences. `timed` is given when --max-parallel sets the times."""
     out = []
@@ -281,17 +318,20 @@ def table(header, rows):
     return [line(header), "|" + "---|" * len(header)] + [line(r) for r in rows]
 
 
-def facts(systems, chain, assumed, timed=None):
-    """Longest chain, spare time against each target, shared dependencies."""
+def facts(systems, chain, assumed, timed=None, linked=True):
+    """Longest chain, spare time against each target, shared dependencies.
+
+    Without a 'Depends on' column (`linked` false) no chain is known, so no spare time is shown.
+    """
     top = max(chain.values(), key=lambda c: c["minutes"])
     unknown = [s["name"] for s in systems if s["minutes"] is None]
     out = [f"Longest chain: {' > '.join(top['path'])}, {top['minutes']:g} min. This is a lower bound: "
-           "real recovery adds waiting, decisions and repairs."]
+           "real recovery adds waiting, decisions and repairs."] if linked else []
     if unknown:
         out.append(f"INCOMPLETE: minutes are unknown for {', '.join(unknown)}; the real total is higher.")
     for s in systems:
         c = (timed or chain)[s["name"]]
-        if s["rto"] is not None and not c["unknown"] and c["minutes"] <= s["rto"]:
+        if linked and s["rto"] is not None and not c["unknown"] and c["minutes"] <= s["rto"]:
             needs = f"usable after {c['minutes']:g} min in this order" if timed else f"chain {c['minutes']:g} min"
             out.append(f"{s['name']}: target {s['rto']:g} min, {needs}, "
                        f"{s['rto'] - c['minutes']:g} min to spare on paper.")
@@ -304,9 +344,17 @@ def facts(systems, chain, assumed, timed=None):
     return out
 
 
-def render(systems, order, chain, gap_list, assumed, shutdown, markdown, timed=None):
+def verdict(gap_list, columns):
+    if not gap_list:
+        return "VALID, no gaps found"
+    state = "VALID" if "depends" in columns.found else "INCOMPLETE, dependencies not read"
+    return f"{state}, with {len(gap_list)} gap(s) in the plan"
+
+
+def render(systems, order, chain, gap_list, assumed, shutdown, markdown, columns, timed=None):
     by_name = {s["name"]: s for s in systems}
-    verdict = "VALID, no gaps found" if not gap_list else f"VALID, with {len(gap_list)} gap(s) in the plan"
+    state, linked = verdict(gap_list, columns), "depends" in columns.found
+    top = not_read(systems, columns) + not_used(columns)
     title = "Shutdown order" if shutdown else "Start-up order"
     if timed:  # the limit holds only if the waves stay apart
         rule = ("Stop a wave only after the wave before it is down." if shutdown else
@@ -325,14 +373,16 @@ def render(systems, order, chain, gap_list, assumed, shutdown, markdown, timed=N
             row = (n, s["name"], s["owner"] or "MISSING")
             rows.append(row if shutdown else row + (shown(s["minutes"]), s["check"] or "MISSING",
                                                     s["verifier"] or "MISSING"))
-    notes = [] if shutdown else facts(systems, chain, assumed, timed)
+    notes = [] if shutdown else facts(systems, chain, assumed, timed, linked)
     if markdown:
-        out = [f"# {title}", "", f"**Order: {verdict}.** {rule}", ""] + table(header, rows)
+        out = [f"# {title}", "", f"**Order: {state}.** {rule}", ""]
+        out += [" ".join(top), ""] if top else []
+        out += table(header, rows)
         for heading, items in (("Time and shared dependencies", notes), ("Gaps to close before test day", gap_list)):
             if items:
                 out += ["", f"## {heading}", ""] + [f"- {i}" for i in items]
         return "\n".join(out)
-    out = [f"ORDER: {verdict}", "", f"{title}. {rule}"]
+    out = [f"ORDER: {state}", *top, "", f"{title}. {rule}"]
     for r in rows:
         out.append(f"  {r[0]}. {r[1]} | " + " | ".join(
             [f"owner: {r[2]}"] + ([] if shutdown else [r[3], f"check: {r[4]}"])))
@@ -401,22 +451,25 @@ def main(argv=None):
     if a.shutdown and a.log_template:
         ap.error("--log-template is for the start-up order; do not combine it with --shutdown")
     try:
-        systems, delimiter = read_systems(a.systems, a.encoding)
+        systems, columns = read_systems(a.systems, a.encoding)
         found = problems(systems, a.assume_running)
         if found:
-            print("\n".join(["ORDER: NOT VALID, no order was made", ""] + [f"  - {p}" for p in found]))
+            print("\n".join(["ORDER: NOT VALID, no order was made", *not_used(columns), ""] + [f"  - {p}" for p in found]))
             return 2
         limit = a.max_parallel if a.max_parallel and a.max_parallel < len(systems) else None
         order, chain = waves(graph(systems), limit), chains(systems)
         timed = wave_times(systems, order) if limit else None
-        gap_list = gaps(systems, chain, a.assume_running, timed, limit)
+        gap_list = not_read(systems, columns) + gaps(systems, chain, a.assume_running, timed, limit)
         if a.log_template:
-            emit(log_template(systems, order, delimiter), a.output)
-            for item in gap_list:
-                sys.stderr.write(f"gap: {item}\n")
+            emit(log_template(systems, order, columns.delimiter), a.output)
+            for item in [f"gap: {g}" for g in gap_list] + not_used(columns):
+                sys.stderr.write(item + "\n")
         else:
-            emit(render(systems, order, chain, gap_list, a.assume_running, a.shutdown, a.markdown,
-                        timed), a.output)
+            text = render(systems, order, chain, gap_list, a.assume_running, a.shutdown, a.markdown, columns, timed)
+            emit(text, a.output)
+            if a.output:
+                print("\n".join([f"ORDER: {verdict(gap_list, columns)}", *not_read(systems, columns),
+                                 *not_used(columns)]))
         return 1 if gap_list else 0
     except (InputError, OSError) as e:
         sys.stderr.write(f"error: {e}\n")

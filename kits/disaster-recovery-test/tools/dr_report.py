@@ -9,7 +9,7 @@
 Keep dr_order.py in the same folder; this script uses its CSV reader. Reads local files only.
 Standard library, Python 3.10+.
 Exit codes: 0 all targets met and validated, 1 a target was missed or a system failed,
-2 not proven (missing times, no validation or no targets), 3 input or usage error.
+2 not proven (a missing time, validation, verifier, target or column), 3 input or usage error.
 """
 import re
 import sys
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from graphlib import TopologicalSorter
 from pathlib import Path
 
-from dr_order import (INPUT_ERROR, InputError, Parser, emit, find_loop, graph, lookalikes, minutes,
+from dr_order import (INPUT_ERROR, NO_DEPENDENCY, InputError, Parser, emit, find_loop, graph, lookalikes, minutes,
                       read_systems, read_table, suggestion, table, unlisted_hosts, use_utf8)
 
 LATE_ENTRY_MINUTES = 60
@@ -33,7 +33,17 @@ LOG_COLUMNS = {
     "verifier": ("verifier",),
     "result": ("result",),
     "evidence": ("evidence", "evidence (screenshot or log)"),
+    "planned": ("planned minutes",),  # in the template for the people running the test; not judged here
 }
+NO_RESULT = "no result could be read"
+NO_VERIFIER = "validated, but no verifier named"
+ON_PAPER = {NO_RESULT: "record in a column named 'Result' whether it worked",
+            NO_VERIFIER: "record who verified it, or repeat the check with a named verifier"}
+NEEDED = (("result", "Result", "a system that failed cannot be seen"),
+          ("up", "Actual end", "no time is known at which a system came up"),
+          ("validated", "Validated", "nothing shows that a system was checked"),
+          ("verifier", "Verifier", "nobody is named who checked"))
+TARGETS = (("rto", "RTO", "recovery target (RTO)"), ("rpo", "RPO", "data loss target (RPO)"))
 TIMES = {"start": "Actual start", "up": "Actual end", "validated": "Validated",
          "copy": "Last good copy", "entered": "Entered at"}
 PASSED = {"", "ok", "pass", "passed", "working", "yes"}
@@ -81,10 +91,12 @@ def parse_time(text, where, zone, time_format=None):
 
 
 def read_log(path, declared, zone, time_format, encoding):
-    """Log rows with times as minutes since the declaration (None when blank)."""
-    rows, _ = read_table(path, LOG_COLUMNS, encoding)
+    """Log rows with times as minutes since the declaration (None when blank), and the columns."""
+    rows, columns = read_table(path, LOG_COLUMNS, encoding)
     for r in rows:
         at = f"{path} line {r['line']}"
+        if r["verifier"].casefold() in NO_DEPENDENCY:
+            r["verifier"] = ""
         for field, label in TIMES.items():
             t = parse_time(r[field], f"{at}, {label}", zone, time_format) if r[field] else None
             r[field] = None if t is None else round((t - declared).total_seconds() / 60, 4)
@@ -101,7 +113,25 @@ def read_log(path, declared, zone, time_format, encoding):
     twice = lookalikes(rows)
     if twice:
         raise InputError(f"{path}: {twice[0]} Use one row per system and one log per test")
-    return rows
+    return rows, columns
+
+
+def not_read(rows, files):
+    """Missing columns that the result rests on, in sentences. `files` is [(name, columns)], the log first.
+
+    A target may stand in the log or in the system list. If it has no value anywhere, a file without the
+    column blocks the result when no file has it, or when that file has headings nobody read.
+    """
+    out = [f"No '{label}' column was found in {files[0][0]}, so {effect}"
+           for field, label, effect in NEEDED if field not in files[0][1].found]
+    for field, label, what in TARGETS:
+        lacking = [(name, c) for name, c in files if field not in c.found]
+        if any(r[field] is not None for r in rows) or not lacking:
+            continue
+        if len(lacking) == len(files) or any(c.unused for _, c in lacking):
+            out.append(f"No '{label}' column was found in {' or '.join(name for name, _ in lacking)}, "
+                       f"so no {what} was checked")
+    return out
 
 
 def add_plan(rows, systems, notes):
@@ -141,8 +171,11 @@ def add_plan(rows, systems, notes):
 
 # --- judging ---------------------------------------------------------------
 
-def judge(r):
-    """Set 'why' (reasons it is not confirmed), 'rto_result', 'loss' and 'rpo_result'."""
+def judge(r, has_result=True):
+    """Set 'why' (reasons it is not confirmed), 'rto_result', 'loss' and 'rpo_result'.
+
+    `has_result` is false when the log has no 'Result' column: then a blank does not mean passed.
+    """
     result, why = r["result"].casefold(), []
     failed = result in FAILED
     if r.get("absent"):
@@ -154,6 +187,10 @@ def judge(r):
             why.append("no end time")
         if r["validated"] is None:
             why.append("no validation" if r["up"] is None else "came up, but nobody validated it")
+        elif not r["verifier"]:
+            why.append(NO_VERIFIER)
+        if not has_result:
+            why.append(NO_RESULT)
     r["why"], r["failed"] = why, failed
     reached = ready_time(r)
     late = r["rto"] is not None and reached is not None and reached > r["rto"]
@@ -164,8 +201,8 @@ def judge(r):
                        else "Missed" if r["loss"] > r["rpo"] else "Not confirmed" if why else "Met")
 
 
-def verdict(rows):
-    """(exit code, sentence)."""
+def verdict(rows, unread=()):
+    """(exit code, sentence). `unread` comes from not_read()."""
     missed = [f"{r['name']} missed its {num(r['rto'])} min recovery target by {over(r)} min"
               for r in rows if r["rto_result"] == "Missed"]
     missed += [f"{r['name']} failed" for r in rows if r["failed"]]
@@ -182,18 +219,18 @@ def verdict(rows):
         parts.append("not proven: the log has no systems in it")
     elif not targets:
         parts.append("not proven: no targets are set, so nothing can be met")
-    unnamed = [r["name"] for r in rows if no_verifier(r)]
+    unnamed = [r["name"] for r in rows if NO_VERIFIER in r["why"]]
     if unnamed:
         parts.append("Validated, but no verifier named: " + ", ".join(unnamed))
-    if not missed and not open_ and targets:
-        return 0, ("All targets were met. " + parts[0] + "." if unnamed else
-                   "All targets were met and every system was validated.")
+    if not missed and not open_ and targets and not unread:
+        unset = [f" No {what} is set, so none was checked." for field, _, what in TARGETS
+                 if all(r[field] is None for r in rows)]
+        return 0, "All targets were met and every system was validated." + "".join(unset)
+    if unread and not missed and not open_ and targets:
+        parts.append("not proven")
+    parts += unread
     text = ". ".join(p[0].upper() + p[1:] for p in parts) + "."
     return (1 if missed else 2), text
-
-
-def no_verifier(r):
-    return r["validated"] is not None and not r["verifier"]
 
 
 def over(r):
@@ -226,7 +263,7 @@ def timeline(rows, systems, change=None):
         length = (change or {}).get(name, done - r["start"])
         new = [out[d]["finish"] for d in before]
         finish = None if None in new else round(max(max(new, default=0) + waited, 0) + length, 4)
-        moved = finish is not None and max(new, default=0) != max(measured, default=0)
+        moved = finish is not None and (max(new, default=0) != max(measured, default=0) or name in (change or {}))
         after = max(before, key=lambda d: ready_time(by_name[d]), default=None)
         out[name] = {"finish": finish, "waited": round(waited, 4), "after": after,
                      "uncertain": (waited < 0 and moved) or any(out[d]["uncertain"] for d in before)}
@@ -321,9 +358,19 @@ def what_if_rows(rows, new):
     return out
 
 
-def build(rows, systems, changes, notes):
-    """All report sections as (heading, intro, header, table rows, bullet lines)."""
-    line = timeline(rows, systems) if systems else {}
+def next_step(r):
+    """What to do about a system that is not confirmed and did not fail."""
+    if set(r["why"]) <= set(ON_PAPER):
+        return "; ".join(ON_PAPER[w] for w in r["why"])
+    return f"repeat the check with {r['verifier']}" if r["verifier"] else "name a verifier and repeat the check"
+
+
+def build(rows, systems, changes, notes, linked=True):
+    """All report sections as (heading, intro, header, table rows, bullet lines).
+
+    `linked` is false when the system list has no 'Depends on' column: then no waiting time is known.
+    """
+    line = timeline(rows, systems) if systems and linked else {}
     by_name = {r["name"]: r for r in rows}
     missed = [r for r in rows if r["rto_result"] == "Missed"]
     good, bad = [r for r in rows if not r["why"]], [r for r in rows if r["why"]]
@@ -380,11 +427,7 @@ def build(rows, systems, changes, notes):
                  "a longer target", "", "") for r in missed]
     actions += [(f"{r['name']}: find the cause of the failure, correct it and test again", "", "")
                 for r in rows if r["failed"]]
-    actions += [(f"{r['name']}: name a verifier and repeat the check" if not r["verifier"] else
-                 f"{r['name']}: repeat the check with {r['verifier']}", "", "")
-                for r in bad if not r["failed"]]
-    actions += [(f"{r['name']}: record who verified it, or repeat the check with a named verifier", "", "")
-                for r in good if no_verifier(r)]
+    actions += [(f"{r['name']}: {next_step(r)}", "", "") for r in bad if not r["failed"]]
     actions += [(f"{r['name']}: data loss was above target; copy more often, or change the target", "", "")
                 for r in rows if r["rpo_result"] == "Missed"]
     actions += [(f"{r['name']}: record the time of the last good copy in the next test", "", "")
@@ -397,16 +440,18 @@ def build(rows, systems, changes, notes):
     return sections
 
 
-def render(title, declared_text, log_name, sentence, sections, markdown):
+def render(title, declared_text, log_name, sentence, sections, markdown, remarks=()):
     if markdown:
-        out = [f"# {title}", "", f"**Result: {sentence}**", "", f"Disaster declared: {declared_text}. "
+        out = [f"# {title}", "", f"**Result: {sentence}**", ""]
+        out += [" ".join(remarks), ""] if remarks else []
+        out += [f"Disaster declared: {declared_text}. "
                f"Made by dr_report.py from {log_name}. The report is only as true as the log."]
         for heading, intro, header, rows, bullets in sections:
             out += ["", f"## {heading}"] + (["", intro] if intro else [])
             out += [""] + table(header, rows) if rows else []
             out += [""] + [f"- {b}" for b in bullets] if bullets else []
         return "\n".join(out)
-    out = [f"RESULT: {sentence}", f"Declared: {declared_text}"]
+    out = [f"RESULT: {sentence}", *remarks, f"Declared: {declared_text}"]
     for heading, intro, header, rows, bullets in sections:
         out += ["", heading + (f" ({intro.rstrip('.')})" if intro else "")]
         if rows:
@@ -439,18 +484,29 @@ def main(argv=None):
     try:
         zone, notes = parse_zone(a.tz) if a.tz else None, []
         declared = parse_time(a.declared, "--declared", zone)
-        rows = read_log(a.log, declared, zone, a.time_format, a.encoding)
-        systems = read_systems(a.systems, a.encoding)[0] if a.systems else []
-        if systems:
+        rows, log_columns = read_log(a.log, declared, zone, a.time_format, a.encoding)
+        files, systems, remarks, linked = [(Path(a.log).name, log_columns)], [], [], True
+        if a.systems:
+            systems, columns = read_systems(a.systems, a.encoding)
+            files.append((Path(a.systems).name, columns))
             add_plan(rows, systems, notes)
+            linked = "depends" in columns.found
+        if not linked:
+            missing = f"No 'Depends on' column was found in {files[1][0]}, so "
+            if a.what_if:
+                raise InputError(f"--what-if: {missing}nothing can be calculated")
+            remarks.append(missing + "waiting times are not known.")
+        unused = [f"{', '.join(c.unused)} ({name})" for name, c in files if c.unused]
+        if unused:
+            remarks.append(f"Columns not used: {', '.join(unused)}.")
         for r in rows:
-            judge(r)
-        sections = build(rows, systems, parse_changes(a.what_if, rows, systems), notes)
-        code, sentence = verdict(rows)
+            judge(r, "result" in log_columns.found)
+        sections = build(rows, systems, parse_changes(a.what_if, rows, systems), notes, linked)
+        code, sentence = verdict(rows, not_read(rows, files))
         when = a.declared.replace("T", " ") + (f" ({a.tz})" if a.tz else "")
         if a.output:
-            print(f"RESULT: {sentence}")
-        emit(render(a.title, when, Path(a.log).name, sentence, sections, a.markdown), a.output)
+            print("\n".join([f"RESULT: {sentence}", *remarks]))
+        emit(render(a.title, when, Path(a.log).name, sentence, sections, a.markdown, remarks), a.output)
         return code
     except (InputError, OSError) as e:
         sys.stderr.write(f"error: {e}\n")

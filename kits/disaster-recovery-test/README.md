@@ -50,7 +50,7 @@ The list and the report describe your environment. Keep them out of public repos
 
 Python 3.10 or later, nothing to install. Keep both scripts in one folder. In PowerShell, write each command on one line.
 
-1. **List the systems.** Copy [`sample-systems.csv`](tools/sample-systems.csv). Only `System` and `Depends on` are needed; separate several dependencies with `;`. The other columns are those of the [test plan](../../templates/disaster-recovery-test-plan.md), plus `Start minutes`.
+1. **List the systems.** Copy [`sample-systems.csv`](tools/sample-systems.csv). Keep the column names. `System` and `Depends on` give an order; `RTO` and `Start minutes` are needed to check a target; separate several dependencies with `;`. The other columns are those of the [test plan](../../templates/disaster-recovery-test-plan.md), plus `Start minutes`.
 2. **Get the order and close the gaps** before test day: `python dr_order.py systems.csv`. Add `--shutdown` for the reverse order.
 3. **Create the empty time log:** `python dr_order.py systems.csv --log-template --output dr-log.csv`
 4. **Fill in the log during the test.** `Actual end` is when the system came up. `Validated` is when a person confirmed that it works; write their name or role under `Verifier`. `Last good copy` is the newest data available at the recovery site.
@@ -83,7 +83,9 @@ If a system started before the system it depends on was ready, the log cannot sh
 | Subject | Rule |
 |---|---|
 | Recovery time | From the declaration to `Validated`. A system that is up but not validated is "Not confirmed", or "Missed" if it was already late when it came up. |
-| Verifier | A validation without a verifier still counts, but the first line of the report names the system and the actions ask for the name. |
+| Verifier | A validation without a named verifier is not proof. The system is "Not confirmed", or "Missed" if it was late, and the first line of the report names it. |
+| Column names | Capital letters and spaces do not matter; other spellings are not guessed. Every column that is not used is named near the top ("Columns not used"). |
+| Missing columns | Without `Depends on` or `RTO`, `dr_order.py` reports a gap (code 1). Without `Result`, `Actual end`, `Validated`, `Verifier`, `RTO` or `RPO`, `dr_report.py` never gives code 0. The targets may stand in the log or in the system list. If you have no target of one kind, keep the column and leave it blank; the report then says that it was not checked. |
 | Data loss | From `Last good copy` to the declaration. Blank is "Not measured", never zero. |
 | Result column | Blank, OK, pass, passed, working and yes count as passed. Failed and not ok count as failed. Any other text, such as "skipped" or "partly", is not confirmed. |
 | Targets | Minutes, `4h` or `0.5d`. If the log and the system list disagree, the list is used and the report says so. |
@@ -91,7 +93,7 @@ If a system started before the system it depends on was ready, the log cannot sh
 | Time zones | `--tz=+03:00` works everywhere. Names such as `Europe/Istanbul` need the `tzdata` package on Windows. |
 | Host column | If the host is also in the list, the system depends on it. A nearly matching name stops `dr_order.py`; any other unlisted host is shown as a gap. |
 | Start rule | A system starts when everything it depends on has passed its check. It does not wait for the rest of the wave. |
-| Outside the plan | `--assume-running "Internet line"` accepts a dependency or host that is not in the list. |
+| Outside the plan | `--assume-running "Internet line"` accepts a dependency or host that is not in the list. A name that looks like a listed system is refused. |
 | Many systems | `--max-parallel 3` starts at most three at a time. Each wave then waits for the whole wave before it, and targets are checked against that slower order. |
 | Names | Must match exactly. Near matches are suggested, never merged. |
 | Files | Comma, semicolon or tab; UTF-8, or `--encoding cp1254` for files that are not UTF-8. Each file is tried as UTF-8 first, so the two files may differ. `--output` never overwrites a file. |
@@ -99,8 +101,8 @@ If a system started before the system it depends on was ready, the log cannot sh
 
 | Exit code | `dr_order.py` | `dr_report.py` |
 |---|---|---|
-| 0 | Valid order, no gaps | All targets met and validated (read the first line for missing verifiers) |
-| 1 | Valid order, gaps in the plan | A target was missed or a system failed |
+| 0 | Valid order, no gaps | All targets met, and every system validated by a named verifier |
+| 1 | An order, but with gaps in the plan | A target was missed or a system failed |
 | 2 | No valid order | Not proven |
 | 3 | Input error | Input error |
 

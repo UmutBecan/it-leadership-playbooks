@@ -154,7 +154,7 @@ class ResultTests(LogCase):
 
     def test_gaps_in_the_log(self):
         code, out, _ = self.report(f"A,60,10,{DAY}09:00,{DAY}09:20,{DAY}09:30,{DAY}08:55,,OK,,{DAY}12:00")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)  # nobody is named who verified it
         self.assertIn("no verifier and no evidence recorded", out)
         self.assertIn("late entry, written 150 min after the event", out)
 
