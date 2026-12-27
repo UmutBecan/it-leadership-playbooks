@@ -84,14 +84,29 @@ def read_table(path, need):
     return head, rows, sep
 
 
+def two_ways(text):
+    """1.200 may be 1200 or 1.2: do not guess. Returns the message, or None when the figure is clear."""
+    if re.fullmatch(r"[+-]?[1-9]\d{0,2}([.,]\d{3})+", text):
+        return f"can be read in two ways: {text!r}. Write it without a thousands separator, and with one or two decimals."
+
+
+def typed_number(text):
+    """A figure from the command line, where nothing shows which separator is meant."""
+    if two_ways(text.strip()):
+        raise argparse.ArgumentTypeError(two_ways(text.strip()))
+    try:
+        return float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}")
+
+
 def number(row, col, where, sep=",", maximum=None):
     text = row[col]
     if text == "":
         raise PlanError(f"{where}: {col} is empty. Write 0 if there is none.")
     if sep != ",":
-        if re.fullmatch(r"[+-]?[1-9]\d{0,2}([.,]\d{3})+", text):  # 1.200 may be 1200 or 1.2: do not guess
-            raise PlanError(f"{where}: {col} can be read in two ways: {text!r}. Write it without a thousands separator, "
-                            "and with one or two decimals.")
+        if two_ways(text):
+            raise PlanError(f"{where}: {col} {two_ways(text)}")
         text = text.replace(",", ".")  # decimal comma, only when it cannot be the separator
     try:
         v = float(text)
@@ -430,9 +445,9 @@ def main(argv=None):
     ap = Parser(description="Does this week's support work fit the people who are here?",
                 epilog="Plans team hours. Must not be used to rate or rank people.")
     ap.add_argument("folder", help="folder with people.csv, demand.csv and skills.csv")
-    ap.add_argument("--backlog", type=float, default=None,
+    ap.add_argument("--backlog", type=typed_number, default=None,
                     help="tickets waiting now; without it, waiting tickets are shown as a minimum")
-    ap.add_argument("--external-hours", type=float, default=None,
+    ap.add_argument("--external-hours", type=typed_number, default=None,
                     help="hours of outside help to compare (default: the size of the gap)")
     ap.add_argument("--swing", type=float, default=20.0,
                     help="percentage each assumption is moved by (default 20)")

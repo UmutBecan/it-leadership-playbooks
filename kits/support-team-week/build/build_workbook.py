@@ -586,6 +586,13 @@ def result_sheet(wb):
             cell(ws, f"{k}{r}", f"=Options!{col}{src}", "calc", fmt, align="right")
     cell(ws, "D10", "Hours to move or add to close the gap this week", "total")
     cell(ws, "E10", "=Options!B20", "total", H1, align="right")
+    # Scheduled work comes before tickets. What is left of it is not in the ticket figures, so the page says it here.
+    # FIXED, not TEXT: a TEXT format depends on the language of Excel.
+    left = lambda col: f'IF(ISNUMBER(Options!{col}17),FIXED(Options!{col}17,1,TRUE)&" h","Unknown")'
+    merged(ws, "D11:H11", '=IF(COUNT(Options!B17:D17)=0,"Scheduled work not covered in the two weeks: Unknown",'
+           'IF(COUNTIF(Options!B17:D17,">=0.05")=0,"","Scheduled work not covered in the two weeks: accept backlog "&'
+           f'{left("B")}&", move project work "&{left("C")}&", external hours "&{left("D")}))').alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    mark(ws, "D11:H11", 'LEN($D$11)>0')
     for area in ("B7:B20", "E7:H15"):
         first = area.split(":")[0]
         mark(ws, area, f'LEFT({first},7)="Unknown"')

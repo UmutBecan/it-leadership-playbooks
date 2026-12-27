@@ -80,7 +80,7 @@ In the workbook, clear the yellow cells and fill in yours. It holds 10 people, 1
 
 List at least one `queue` row with a number and minutes, and at least one task. The kit needs the minutes to turn hours into tickets.
 
-Files saved by Excel with semicolons and decimal commas are accepted. In such a file, `1.200` could mean 1200 or 1.2, so the script stops and asks you to write it without a thousands separator. `--swing 30` moves each assumption by 30% instead of 20%, `--markdown` prints a table to paste, and `--json` gives all figures.
+Files saved by Excel with semicolons and decimal commas are accepted. In such a file, `1.200` could mean 1200 or 1.2, so the script stops and asks you to write it without a thousands separator. The same rule holds for `--backlog` and `--external-hours`. `--swing 30` moves each assumption by 30% instead of 20%, `--markdown` prints a table to paste, and `--json` gives all figures.
 
 Exit codes: `0` fits, `1` tight (one assumption alone can change the answer) or a critical task without two people here, `2` does not fit, `3` input error.
 
@@ -88,6 +88,7 @@ Exit codes: `0` fits, `1` tight (one assumption alone can change the answer) or 
 
 - Hours for support = (contract - leave) x (1 - meetings share) - project hours, added up for the team.
 - Hours of work = number x minutes / 60. Scheduled work is done first; tickets get the hours that are left.
+- When scheduled work alone needs more than the hours for support, the rest is not done and is not part of the ticket figures. The script and the Result sheet then show it for each option, in hours over the two weeks.
 - Tickets added = hours short x 60 / average minutes per ticket.
 - Weeks to clear, with next week's hours = tickets left at the end of this week / tickets the spare hours of next week can take.
 - Next week uses its own leave and project hours, and the same demand as this week.
