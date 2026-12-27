@@ -120,7 +120,7 @@ Exit codes: 0 every expected host is compliant or has a valid exception, and eve
 - The Windows collector was run on one Windows 11 PC with a Turkish display language, as a normal user. It was not run on Windows Server.
 - The shell collector was tested with fixture folders and a stub `apt-get` and `apt-cache`.
 - The shell collector was also run read-only on 11 lab machines: one Debian 13 Proxmox VE host and ten Ubuntu 24.04 LXC containers, as root through `pct exec`. Every run ended with exit code 0 and 22 rows. The file dates of the apt cache, the package lists and the dpkg status were identical before and after.
-- That run was before three later changes to the shell collector: counting kept back and deferred updates, naming up to 15 pending packages, and naming the programs and login sessions that need a restart. These are tested with stubs only.
+- The run was repeated with the current collector, with the same result. None of these machines had updates that were kept back or deferred, so that part is tested with stubs only.
 - Not tested: Server Core, hosts managed by WSUS, rollout by group policy.
 
 Related: [patch management playbook](../../playbooks/patch-management.md), [audit readiness](../../playbooks/audit-readiness.md). License: [MIT](../../LICENSE-CODE) for the tools.
