@@ -15,3 +15,13 @@ jobs:
           python-version: "3.12"
       - run: python -m unittest discover -s tests
       - run: python scripts/check_redaction.py .
+  windows-powershell:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare-FileCopy tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\kits\file-server-migration\tests\Test-CompareFileCopy.ps1 -WorkDir $env:RUNNER_TEMP
