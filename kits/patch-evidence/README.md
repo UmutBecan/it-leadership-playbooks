@@ -2,7 +2,7 @@
 
 Which servers are behind, which wait for a restart, and which sent no report at all? The third question is the one most patch reports leave out, and it makes their percentage too good.
 
-Two small collectors read one host each. One report tool compares the results with your server list and your limits. An unknown never counts as good.
+Two small collectors read one host each. One report tool compares the results with your server list and your limits. A check that could not be read never counts as good.
 
 ```
 git clone https://github.com/UmutBecan/it-leadership-playbooks
@@ -13,7 +13,7 @@ python tools/patch_report.py example/evidence --servers example/servers.csv --po
 Output for the ten invented servers in [`example/`](example/):
 
 ```
-2 of 10 expected servers are proven compliant (20%); 4 need work, 3 are unknown, 1 has a valid exception.
+2 of 10 expected servers are proven compliant (20%); 4 need work, 3 are unknown, 1 has a valid exception. On 1 compliant server, other updates are pending and their age is unknown.
 
   compliant              2     20%
   behind                 3     30%
@@ -34,7 +34,8 @@ The full report for this example: [Markdown](example/report/patch-report-2026-12
 
 - **That your minimum revision is current.** You type it into `policy.csv` each month from the vendor's release page.
 - **Linux updates outside the package sources of the host**, for example a source that was removed, or updates that need a subscription. Only sources that mark security updates (Debian, Ubuntu) count as security; updates from other sources appear as "other updates".
-- **That "0 security updates" means no missing security fix.** A security fix that is folded into a later regular update (Ubuntu `-updates`, a Debian point release) is not labelled as security: apt names only the source of the newest version. The tool cannot see it and counts it under "other updates". Two age limits, on by default, keep an old image from passing for that reason; they are described in step 2.
+- **That "0 security updates" means no missing security fix.** A security fix that is folded into a later regular update (Ubuntu `-updates`, a Debian point release) is not labelled as security: apt names only the source of the newest version. The tool cannot see it and counts it under "other updates". Two age limits, on by default, catch only two cases: a host without any package change for more than 60 days, and updates that were already named in an earlier report for more than 45 days. **An old image with one recent package change passes on a first run**, and later as long as no named update gets too old. The report then writes "compliant, 40 other updates pending, age unknown", and its first lines say how many servers this concerns.
+- **Updates that apt preferences (pinning) hide.** A package pinned to an older version counts as having no update, also when the newer version is a security fix. The collector does not detect pins. Packages on hold are counted.
 - **Applications with their own updater**, containers inside a host, firmware and network devices.
 - **That an update works.** Check the service after the restart.
 - **How long a server has really been open.** "Open for" counts from the first report that showed it, not from the day the update came out. The age of other updates counts the same way, because apt does not record when an update appeared.
@@ -86,7 +87,7 @@ Copy the two example files and replace the content.
 | `max_report_age_days` | Older evidence becomes "old report" |
 | `max_days_pending_security`, `max_days_pending_restart`, `days_to_send_report` | Time allowed; they set the due dates |
 | `max_days_since_last_change` | Linux, 60 if the line is missing. A host without a package installation or upgrade for longer is "behind" if other updates are pending, else "could not check". A quiet but current host can reach this limit; raise it if you have checked that |
-| `max_days_pending_other` | Linux, 45 if the line is missing. Other updates that were already named in earlier reports for longer make the host "behind". Needs `--previous`. The collector names up to 15 packages. A package that gets a new update before every report looks like one long wait |
+| `max_days_pending_other` | Linux, 45 if the line is missing. Other updates that were already named in earlier reports for longer make the host "behind". Needs `--previous`; without it every age is unknown. The collector names up to 15 packages, and only named ones get an age. If the list is cut, earlier names that are no longer shown keep their first date, because they may still be pending; the report says "may". A package that gets a new update before every report looks like one long wait |
 | `check_old_libraries` | `no` shows services on replaced files without judging them; the report says so |
 
 Write `off` to switch one of the two Linux age limits off; the report then says so.
@@ -103,15 +104,15 @@ Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous`
 
 How a status is decided:
 
-- **Compliant** needs a current report in which every judged value was read and passed. The percentage is compliant hosts divided by *expected* hosts, rounded down.
+- **Compliant** needs a current report in which every judged value was read and passed. The percentage is compliant hosts divided by *expected* hosts, rounded down. A Linux host whose other updates have no known age stays compliant and gets the text "compliant, N other updates pending, age unknown"; it does not change the exit code. In the result CSV the status is `compliant` and this text is the reason.
 - A known problem comes before an unknown one: **behind**, then **restart needed**, then **could not check**. The time limits set the due date only; a host inside its time limit is still not compliant. A month without a usable report does not restart the clock.
 - **Restart needed** names what to restart: the machine (new kernel, restart-required flag) or only the listed services that still run replaced files. On hosts with automatic updates this is common, because the update replaces a library and a long-running service keeps the old one in memory. Services such as `dbus.service` cannot safely be restarted alone; then the next step is the machine.
-- A valid **exception** covers "behind" and "restart needed". It does not cover a missing or unreadable report. After its end date the host counts as behind.
-- Hosts that send a report but are not on the server list are shown, but not counted.
+- A valid **exception** covers "behind" and "restart needed". It does not cover a missing or unreadable report. If single checks could not be read, the report names them and the exit code is at least 2. After its end date the host counts as behind.
+- Hosts that send a report but are not on the server list are shown, but not counted in the percentage. If one is behind or waits for a restart, the first lines say so and the exit code is 1.
 - If a host has several reports, the newest one is used and the report says so. The host is "could not check" if the reports come from two different full names, or if a clean newer report cannot come from the same machine (for example, pending updates disappeared without an installation). A restored copy with the same name looks like that.
 - An evidence file that cannot be read is named in the report. If it is newer than the good file of that host, the host is not compliant.
 
-Exit codes: 0 every expected host is compliant or has a valid exception, 1 at least one is behind or waits for a restart, 2 only unknown or missing results, 3 input error.
+Exit codes: 0 every expected host is compliant or has a valid exception, and every judged check and evidence file could be read; 1 at least one host, on the list or not, is behind or waits for a restart; 2 none of that, but results are missing, unknown or unreadable; 3 input error.
 
 ## Tested, and not tested
 

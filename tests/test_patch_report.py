@@ -169,7 +169,7 @@ class Merge(unittest.TestCase):
 
     def test_unexpected_host_is_listed_but_not_counted(self):
         rep = self.build(["srv1"], [windows(), windows("ghost", os_revision=("read", "1", ""))])
-        self.assertEqual((len(rep.rows), rep.extra[0].server.name, rep.exit_code), (1, "ghost", 0))
+        self.assertEqual((len(rep.rows), rep.extra[0].server.name, rep.exit_code), (1, "ghost", 1))
         self.assertIn("NOT ON THE SERVER LIST", p.render_markdown(rep))
 
     def test_short_and_full_names_match_case_does_not_matter(self):

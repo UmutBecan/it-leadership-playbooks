@@ -131,7 +131,7 @@ class BrokenFiles(unittest.TestCase):
             p.main(args + ["--date", "2026-12-27"])
             result = self.dir / "patch-report-2026-12-27.csv"
             self.assertTrue(result.read_bytes().startswith(b"\xef\xbb\xbf"))
-            self.assertEqual(p.main(args + ["--date", "2026-12-28", "--previous", str(result)]), 0)
+            self.assertEqual(p.main(args + ["--date", "2026-12-28", "--previous", str(result)]), 1)   # hosts outside the list need work
 
 
 class Clock(unittest.TestCase):

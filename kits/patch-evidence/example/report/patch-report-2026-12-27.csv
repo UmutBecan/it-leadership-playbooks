@@ -8,5 +8,5 @@
 2026-12-27,print-01,yes,old report,"report is 31 days old, limit 7; it said: behind",Infrastructure,low,"Microsoft Windows Server 2022 Standard, revision 4900",2026-11-26T05:09:00Z,2026-11-15T23:05:00Z,2026-11-15T22:51:00Z,2026-12-27,2026-12-27,2027-01-03,Run the collector again,,,
 2026-12-27,erp-01,yes,exception,"revision 7900, minimum is 8000",Business applications,critical,"Microsoft Windows Server 2019 Standard, revision 7900",2026-12-26T05:03:00Z,2026-11-15T22:00:00Z,2026-11-15T21:40:00Z,2026-12-27,2026-12-27,2027-01-20,Finish the fix before the exception ends,Vendor tests the update until January,2027-01-20,
 2026-12-27,dc-01,yes,compliant,,Infrastructure,critical,"Microsoft Windows Server 2022 Standard, revision 5000",2026-12-26T05:01:00Z,2026-12-13T21:05:00Z,2026-12-13T20:51:00Z,,,,,,,
-2026-12-27,web-01,yes,compliant,,Web team,high,Debian GNU/Linux 12 (bookworm),2026-12-26T05:05:00Z,2026-12-20T03:00:00Z,2026-12-20T02:55:00Z,,,,,,,
+2026-12-27,web-01,yes,compliant,"4 other updates pending, age unknown",Web team,high,Debian GNU/Linux 12 (bookworm),2026-12-26T05:05:00Z,2026-12-20T03:00:00Z,2026-12-20T02:55:00Z,,,,,,,"curl 2026-12-26, less 2026-12-26, tzdata 2026-12-26, vim 2026-12-26"
 2026-12-27,test-07,no,compliant,,,,Ubuntu 24.04 LTS,2026-12-26T05:10:00Z,2026-12-10T03:00:00Z,2026-12-10T02:50:00Z,,,,,,,

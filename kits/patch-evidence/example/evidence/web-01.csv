@@ -8,7 +8,7 @@
 "web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","last_update","read","2026-12-20T02:55:00Z","last package installation or upgrade, from the dpkg log"
 "web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","package_lists_updated","read","2026-12-26T04:10:00Z","newest sign of a refresh"
 "web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","security_list_date","read","2026-12-26T04:10:00Z","date written in the security list by its publisher"
-"web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","pending_updates","read","0",""
+"web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","pending_updates","read","4","curl, less, tzdata, vim"
 "web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","pending_security_updates","read","0",""
 "web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","kernel_running","read","6.1.0-41-amd64",""
 "web-01","2026-12-26T05:05:00Z","patch-evidence.sh 1","kernel_newest","read","6.1.0-41-amd64",""

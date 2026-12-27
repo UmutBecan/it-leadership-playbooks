@@ -11,8 +11,9 @@ Writes patch-report-DATE.md, .html and .csv. The compliance percentage is
 "proven compliant" divided by "expected": a host that is missing, old or not
 readable never raises it.
 
-Exit codes: 0 compliant, 1 not compliant, 2 could not check or missing reports,
-3 input or usage error. If both 1 and 2 apply, the code is 1.
+Exit codes: 0 compliant, 1 not compliant (also a host that is not on the list),
+2 could not check or missing reports, 3 input or usage error. If both 1 and 2
+apply, the code is 1.
 """
 import argparse
 import csv
@@ -123,10 +124,18 @@ class Row:
     expired: bool = False
     expected: bool = True
     others: dict = field(default_factory=dict)      # update without a security label -> first seen
+    ageless: int = 0        # compliant, but this many other updates are pending since an unknown day
 
     @property
     def reason(self):
-        return "; ".join(self.reasons)
+        if self.ageless:
+            return f"{others_pending(self.ageless)}, age unknown"
+        # An exception accepts a known problem, not a check that was never read.
+        return "; ".join(self.reasons + [f"also unknown: {x}" for x in self.unknown if self.status == EXCEPTION])
+
+    @property
+    def status_text(self):
+        return f"{self.status}, {self.reason}" if self.ageless else self.status
 
     def value(self, check):
         result, value, _ = (self.evidence.checks if self.evidence else {}).get(check, ("", "", ""))
@@ -422,17 +431,39 @@ def listed(detail):
     return [x for x in re.sub(r" and [0-9]+ more$", "", detail.split(";")[0]).split(", ") if x]
 
 
+def others_pending(n):
+    return f"{n} other update{'s' * (n != 1)} pending"
+
+
+def other_count(e):
+    """How many pending updates carry no security label; None if that was not read."""
+    counts = [read_value(e, c) if e else "" for c in ("pending_updates", "pending_security_updates")]
+    return max(0, int(counts[0]) - int(counts[1])) if all(x.isdecimal() for x in counts) else None
+
+
+def not_named(e):
+    """How many pending updates the report counts but does not name (the collector names 15)."""
+    return max(0, int(read_value(e, "pending_updates")) - len(listed(e.checks["pending_updates"][2])))
+
+
 def other_updates(e, before):
     """Pending updates without a security label, each with the day it was first reported."""
-    known = (before or {}).get(OTHERS_COLUMN) or {}
-    counts = [read_value(e, c) if e else "" for c in ("pending_updates", "pending_security_updates")]
-    if not all(x.isdecimal() for x in counts):
+    known, count = (before or {}).get(OTHERS_COLUMN) or {}, other_count(e)
+    if count is None:
         return known        # a gap in the reports does not make an update younger
-    if int(counts[0]) <= int(counts[1]):
+    if not count:
         return {}
     secure = listed(e.checks["pending_security_updates"][2])
     found = [x for x in listed(e.checks["pending_updates"][2]) if x not in secure and " " not in x] or ["(unnamed)"]
-    return {x: known.get(x, e.collected.date()) for x in found}
+    # An earlier name can be behind "and 25 more": keep the oldest, as many as there is room for.
+    hidden = sorted((x for x in known if x not in found and x not in secure), key=known.get)[:min(count, not_named(e))]
+    return {x: known.get(x, e.collected.date()) for x in found + hidden}
+
+
+def followed(e, others):
+    """The other updates that this report names and an earlier one named too: only their age is certain."""
+    shown = listed(e.checks["pending_updates"][2])
+    return {x: day for x, day in others.items() if x in shown and day < e.collected.date()}
 
 
 def restart_words(machine, services, box, sure):
@@ -533,7 +564,8 @@ def judge(e, policy, now, others=None):
             names = e.checks["pending_security_updates"][2]
             behind.append(f"{secure} security update{'s' * (secure > 1)} pending" + (f" ({names})" if names else ""))
         rest = max(0, (pending or 0) - (secure or 0))
-        what = f"{rest} other update{'s' * (rest > 1)} pending"
+        what = others_pending(rest)
+        sure = followed(e, others) if rest and others else {}
         # apt cannot tell whether an update without a security label contains an older security fix,
         # so age decides: an old image must not pass because nothing is labelled.
         late, limit = [], policy.max_change
@@ -544,17 +576,23 @@ def judge(e, policy, now, others=None):
                 late.append((changed.date() + timedelta(days=limit), f"{what} and {quiet}"))
             else:
                 unknown.append(f"{quiet}: this can be an old image, or package sources are missing")
-        if rest and others and policy.max_other is not None:
-            first = min(others.values())
-            if (today - first).days > policy.max_other:
-                oldest = ", ".join(x for x in others if others[x] == first)
-                late.append((first + timedelta(days=policy.max_other),
-                             f"{what}, the oldest for at least {(today - first).days} days, limit {policy.max_other} ({oldest})"))
+        for aged in (sure, others) if rest and policy.max_other is not None else ():
+            first = min((aged or {}).values(), default=today)
+            days, limit = (today - first).days, policy.max_other
+            if days > limit:
+                oldest = ", ".join(x for x in aged if aged[x] == first)
+                late.append((first + timedelta(days=limit), f"{what}, " + (
+                    f"the oldest for at least {days} days, limit {limit} ({oldest})" if aged is sure else
+                    f"and one may be pending for {days} days, limit {limit} ({oldest}: named in an earlier report; "
+                    "this report does not name every update)")))
+                break
         if late:
             behind += [text for _, text in late]
             behind_from = min(d for d in (behind_from, *(d for d, _ in late)) if d)
         elif rest:
-            notes.append(what)
+            first = min(sure.values()) if sure else None
+            notes.append(what + (f", the oldest known one since {first} ({', '.join(x for x in sure if sure[x] == first)})"
+                                 if sure else ""))
 
     in_container = e.checks.get("container", ("", "", ""))[0] == "yes"
     for check, name in RESTART_SIGNALS[family].items():
@@ -648,6 +686,8 @@ def build_row(server, e, policy, now, before=None, broken=None):
             else:
                 row.unknown = row.unknown + texts
         row.status = status
+        if status == OK and other_count(e) and not followed(e, row.others):
+            row.ageless = other_count(e)
     until = server.exception_expires
     if until and row.status in FAILED:
         if until >= today:
@@ -696,9 +736,18 @@ class Report:
 
     @property
     def exit_code(self):
-        if self.with_status(*FAILED):
+        if self.with_status(*FAILED) or self.extra_work:
             return 1
-        return 2 if self.with_status(*UNPROVEN) or self.bad_files else 0
+        return 2 if self.with_status(*UNPROVEN) or self.unread_exceptions or self.bad_files else 0
+
+    @property
+    def extra_work(self):
+        """Hosts that nobody listed and that need work."""
+        return [r for r in self.extra if r.status in FAILED]
+
+    @property
+    def unread_exceptions(self):
+        return [r for r in self.with_status(EXCEPTION) if r.unknown]
 
 
 def build_report(servers, policy, evidence, bad_files, now, previous=None):
@@ -745,7 +794,7 @@ def names(rows):
 def lead(rep):
     total, good = len(rep.rows), len(rep.with_status(OK))
     bad, blind, exc = len(rep.with_status(*FAILED)), len(rep.with_status(*UNPROVEN)), len(rep.with_status(EXCEPTION))
-    text = f"{good} of {plural(total, 'expected server')} {'is' if good == 1 else 'are'} proven compliant ({percent(good, total, True)})"
+    text = f"{good} of {plural(total, 'expected server')} {'is' if good == 1 or total == 1 else 'are'} proven compliant ({percent(good, total, True)})"
     rest = []
     if bad:
         rest.append(f"{bad} {'needs' if bad == 1 else 'need'} work")
@@ -753,8 +802,19 @@ def lead(rep):
         rest.append(f"{blind} {'is' if blind == 1 else 'are'} unknown")
     if exc:
         rest.append(f"{exc} {'has' if exc == 1 else 'have'} a valid exception")
-    unusable = f" {plural(len(rep.bad_files), 'evidence file')} could not be used." if rep.bad_files else ""
-    return text + ("; " + ", ".join(rest) if rest else "") + "." + unusable
+    text += ("; " + ", ".join(rest) if rest else "") + "."
+    ageless, extra, unread = sum(bool(r.ageless) for r in rep.rows), len(rep.extra_work), len(rep.unread_exceptions)
+    if ageless:
+        text += f" On {plural(ageless, 'compliant server')}, other updates are pending and their age is unknown."
+    if extra:
+        text += (f" {plural(extra, 'host that is', 'hosts that are')} not on the server list "
+                 f"{'needs' if extra == 1 else 'need'} work.")
+    if unread:
+        text += (f" {plural(unread, 'server')} with an exception {'has' if unread == 1 else 'have'} checks that "
+                 "could not be read or are not proven.")
+    if rep.bad_files:
+        text += f" {plural(len(rep.bad_files), 'evidence file')} could not be used."
+    return text
 
 
 def trend(rep):
@@ -797,6 +857,11 @@ def decisions(rep):
     soon = [r for r in rep.with_status(EXCEPTION) if r.due <= rep.today + timedelta(days=30)]
     if soon:
         out.append(f"Exceptions that end within 30 days: will the fix be ready? {names(soon)}")
+    if rep.unread_exceptions:
+        out.append("Checks that could not be read or are not proven, on servers with an exception: who solves this? "
+                   + names(rep.unread_exceptions))
+    if rep.extra_work:
+        out.append(f"Hosts that are not on the server list and need work: who fixes them? {names(rep.extra_work)}")
     if rep.extra:
         out.append(f"Reports from hosts that are not on the server list: add them? {names(rep.extra)}")
     nobody = [r for r in rep.rows if not r.server.owner]
@@ -832,9 +897,9 @@ def changes(rep):
         was = before["status"] if before else "not listed"
         if r.status == OK:
             if before is None:
-                out.append(("added", r.server.name, was, r.status, ""))
+                out.append(("added", r.server.name, was, r.status_text, ""))
             elif was != OK:
-                out.append(("fixed", r.server.name, was, r.status, ""))
+                out.append(("fixed", r.server.name, was, r.status_text, ""))
         elif r.status == EXCEPTION:
             if was != EXCEPTION:
                 out.append(("exception added", r.server.name, was, r.status, open_for(r, rep.today)))
@@ -872,9 +937,23 @@ def unproven(rep):
     if any(r.evidence and not r.value("os_release").startswith("windows") for r in rep.rows):
         out.append("Linux: only updates from the package sources set up on each host are visible, "
                    "and only sources that mark security updates are counted as security.")
+        out.append("Linux: a package that apt preferences pin to an older version counts as having no update, "
+                   "also when the newer version is a security fix. Pins are not detected.")
+        ages = [text for limit, text in ((rep.policy.max_other, "a known age above the limit"),
+                                         (rep.policy.max_change, "a long time without any package change"))
+                if limit is not None]
         out.append("Linux: a security fix that is folded into a later regular update is not labelled as security. "
                    "It is counted under other updates" +
-                   (", and only their age makes a host behind." if rep.policy.max_change or rep.policy.max_other else "."))
+                   (f", and there only {' or '.join(ages)} makes a host behind." if ages else "."))
+        ageless = [f"{r.server.name} ({r.ageless})" for r in rep.rows + rep.extra if r.ageless]
+        if ageless:
+            out.append(f"Linux: other updates are pending on {', '.join(ageless)}, and their age is unknown, because "
+                       "no older evidence names the ones listed now. An old image with one recent package change "
+                       "looks the same. The next report can follow the listed names with --previous.")
+        cut = [f"{r.server.name} ({n} not named)" for r in rep.rows + rep.extra
+               if not r.ageless and other_count(r.evidence) and (n := not_named(r.evidence))]
+        if cut:
+            out.append(f"Linux: not every pending update is named on {', '.join(cut)}. The age of the others is not known.")
         if rep.policy.max_other is not None:
             out.append("Linux: the age of other updates counts from the first report that named them, "
                        "not from the day they came out.")
@@ -891,6 +970,8 @@ def host_table(rep):
     out = []
     for r in rep.rows + rep.extra:
         why = r.reason or "all checks passed"
+        if r.ageless:       # the note that follows gives the number
+            why = "all checks passed, but the age of the other updates is not known"
         if r.status == EXCEPTION:
             why += f"; accepted because: {r.server.exception_reason}"
         if r.expired and r.status != BEHIND:
@@ -901,7 +982,7 @@ def host_table(rep):
             why += ". Also: " + "; ".join(r.notes)
         if not r.expected:
             why = "NOT ON THE SERVER LIST, not counted. " + why
-        out.append({"Host": r.server.name, "Status": r.status, "Why": why, "Due": due_text(r, rep.today),
+        out.append({"Host": r.server.name, "Status": r.status_text, "Why": why, "Due": due_text(r, rep.today),
                     "System": r.system, "Owner": r.server.owner, "Criticality": r.server.criticality or "not set",
                     "Last update": r.value("last_update")[:10], "Last start": r.value("last_start")[:10],
                     "Report from": str(r.evidence.collected.date()) if r.evidence else ""})
@@ -945,7 +1026,7 @@ def md_table(head, rows):
 
 
 def render_markdown(rep):
-    st = lambda s: f"{SHAPE[s]} {s}"
+    st = lambda s: f"{SHAPE[s.partition(',')[0]]} {s}"
     out = [f"# Patch report, {rep.today}", "", f"**{md(lead(rep))}**", ""]
     items = changes(rep)
     if items is not None:
@@ -968,7 +1049,7 @@ def render_markdown(rep):
     if gone:
         out += md_table(("Host", "Expired on", "Reason given", "Owner", "Status now"),
                         [(md(r.server.name), str(r.server.exception_expires), md(r.server.exception_reason),
-                          md(r.server.owner), st(r.status)) for r in gone])
+                          md(r.server.owner), st(r.status_text)) for r in gone])
     else:
         out += ["None.", ""]
     out += ["## Not proven", ""] + [f"- {md(x)}" for x in unproven(rep)] + [""]
@@ -1076,8 +1157,10 @@ def h(text):
     return html.escape(str(text), quote=True)
 
 
-def html_status(s):
-    return (f'<span class="st {TONE[s]}"><svg viewBox="0 0 16 16" aria-hidden="true">{ICON[s]}</svg>{h(s)}</span>')
+def html_status(text):
+    s, comma, more = text.partition(",")
+    return (f'<span class="st {TONE[s]}"><svg viewBox="0 0 16 16" aria-hidden="true">{ICON[s]}</svg>{h(s)}</span>'
+            + h(comma + more))
 
 
 def html_table(kind, head, rows, label):
@@ -1128,7 +1211,7 @@ def render_html(rep):
     gone = [r for r in rep.rows if r.expired]
     o.append(html_table("list", ("Host", "Expired on", "Reason given", "Owner", "Status now"),
                         [[("", h(r.server.name)), ("date", str(r.server.exception_expires)),
-                          ("", h(r.server.exception_reason)), ("", h(r.server.owner)), ("", html_status(r.status))]
+                          ("", h(r.server.exception_reason)), ("", h(r.server.owner)), ("", html_status(r.status_text))]
                          for r in gone], "Expired exceptions") if gone else "<p>None.</p>")
     o.append("\n<h2>Not proven</h2><ul>" + "".join(f"<li>{h(x)}</li>" for x in unproven(rep)) + "</ul>")
     if items is not None:
@@ -1136,7 +1219,7 @@ def render_html(rep):
         if items:
             o.append(html_table("list", ("Host", "Change", "Before", "Now", "Open for"),
                                 [[("", h(c[1])), ("", h(c[0])), ("", h(c[2])),
-                                  ("", html_status(c[3]) if c[3] in STATUSES else h(c[3])), ("", h(c[4]))]
+                                  ("", html_status(c[3]) if c[3].partition(",")[0] in STATUSES else h(c[3])), ("", h(c[4]))]
                                  for c in items], "Change since the last report"))
     hosts = host_table(rep)
     dates = ("Last update", "Last start", "Report from")
@@ -1159,7 +1242,7 @@ class Parser(argparse.ArgumentParser):
 
 def make_parser():
     ap = Parser(description="Merge patch evidence from many hosts into one report.",
-                epilog="Exit codes: 0 compliant, 1 not compliant, 2 could not check or missing reports, "
+                epilog="Exit codes: 0 compliant, 1 not compliant (also a host that is not on the list), 2 could not check or missing reports, "
                        "3 input or usage error.")
     ap.add_argument("evidence", help="folder with the CSV files from the collectors")
     ap.add_argument("--servers", required=True, help="CSV of the expected hosts")

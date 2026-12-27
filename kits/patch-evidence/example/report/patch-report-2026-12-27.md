@@ -1,6 +1,6 @@
 # Patch report, 2026-12-27
 
-**2 of 10 expected servers are proven compliant (20%); 4 need work, 3 are unknown, 1 has a valid exception.**
+**2 of 10 expected servers are proven compliant (20%); 4 need work, 3 are unknown, 1 has a valid exception. On 1 compliant server, other updates are pending and their age is unknown.**
 
 Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4 new, 2 still open, 1 exception ended, 1 exception added.
 
@@ -63,7 +63,9 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 - A needed value could not be read on: mon-01.
 - Windows: the minimum revision comes from the policy file. This report does not check that it is current.
 - Linux: only updates from the package sources set up on each host are visible, and only sources that mark security updates are counted as security.
-- Linux: a security fix that is folded into a later regular update is not labelled as security. It is counted under other updates, and only their age makes a host behind.
+- Linux: a package that apt preferences pin to an older version counts as having no update, also when the newer version is a security fix. Pins are not detected.
+- Linux: a security fix that is folded into a later regular update is not labelled as security. It is counted under other updates, and there only a known age above the limit or a long time without any package change makes a host behind.
+- Linux: other updates are pending on web-01 (4), and their age is unknown, because no older evidence names the ones listed now. An old image with one recent package change looks the same. The next report can follow the listed names with --previous.
 - Linux: the age of other updates counts from the first report that named them, not from the day they came out.
 - Applications outside the system's update service, firmware and network devices are not covered.
 
@@ -80,7 +82,7 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 | exception ended | scan-01 | exception | behind | 30 days |
 | still open | backup-01 | NO REPORT RECEIVED | NO REPORT RECEIVED | 30 days |
 | still open | db-01 | restart needed | restart needed | 30 days |
-| fixed | web-01 | behind | compliant |  |
+| fixed | web-01 | behind | compliant, 4 other updates pending, age unknown |  |
 | exception added | erp-01 | compliant | exception | since this report |
 
 ## All hosts
@@ -96,5 +98,5 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 | print-01 | ◔ old report | report is 31 days old, limit 7; it said: behind | 2027-01-03 | Microsoft Windows Server 2022 Standard, revision 4900 | Infrastructure | low | 2026-11-15 | 2026-11-15 | 2026-11-26 |
 | erp-01 | □ exception | revision 7900, minimum is 8000; accepted because: Vendor tests the update until January | 2027-01-20 (exception ends) | Microsoft Windows Server 2019 Standard, revision 7900 | Business applications | critical | 2026-11-15 | 2026-11-15 | 2026-12-26 |
 | dc-01 | ● compliant | all checks passed |  | Microsoft Windows Server 2022 Standard, revision 5000 | Infrastructure | critical | 2026-12-13 | 2026-12-13 | 2026-12-26 |
-| web-01 | ● compliant | all checks passed |  | Debian GNU/Linux 12 (bookworm) | Web team | high | 2026-12-20 | 2026-12-20 | 2026-12-26 |
+| web-01 | ● compliant, 4 other updates pending, age unknown | all checks passed, but the age of the other updates is not known. Also: 4 other updates pending |  | Debian GNU/Linux 12 (bookworm) | Web team | high | 2026-12-20 | 2026-12-20 | 2026-12-26 |
 | test-07 | ● compliant | NOT ON THE SERVER LIST, not counted. all checks passed |  | Ubuntu 24.04 LTS |  | not set | 2026-12-10 | 2026-12-10 | 2026-12-26 |
