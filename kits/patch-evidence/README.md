@@ -100,7 +100,7 @@ A build or release that is missing from the policy is "could not check", not com
 python tools/patch_report.py evidence --servers servers.csv --policy policy.csv --previous patch-report-2026-11-27.csv --out-dir reports
 ```
 
-Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous` file of the next month and gives fixed, new and still open.
+Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous` file of the next month and gives fixed, new and still open. Keep each server name in `servers.csv` written the same way every month; a renamed server starts a new history and a new due date.
 
 How a status is decided:
 
