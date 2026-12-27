@@ -46,7 +46,8 @@ def case(services, slip=("Identity", 21), keep=9000, as_of=date(2027, 3, 22), so
         {"sheet": README, "range": "B6:B7", "rows": [[serial(as_of)], [serial(date(2027, 4, 1))]]},
         {"sheet": REG, "range": "A6:B35", "rows": pad([[s["name"], s["decision"].capitalize() or None] for s in services], 2)},
         {"sheet": REG, "range": "C6:E35", "rows": pad([], 3)},  # texts of the example, or a row without a name
-        {"sheet": REG, "range": "K6:N35", "rows": pad([], 4)},  # would rightly be reported as such
+        {"sheet": REG, "range": "K6:N35", "rows": pad(             # would rightly be reported as such
+            [[s.get("criteria"), s.get("criteria_met"), None, "Yes" if s.get("copy_removed") else None] for s in services], 4)},
         {"sheet": REG, "range": "F6:J35", "rows": pad([[*deps(s), serial(s["ready"]), s["validation"]] for s in services], 5)},
         {"sheet": REG, "range": "O6:S35", "rows": pad(
             [["none" if s.get("no_service") else serial(s["end"]), s["notice"], num(s["monthly"]), num(s["surcharge"] / 100) if s["surcharge"] is not None else None,

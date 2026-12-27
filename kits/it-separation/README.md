@@ -26,7 +26,7 @@ A blank or unmatched value is never read as zero or as "in time". It is named in
 - Type `0` when you mean zero, also for validation days, monthly cost and surcharge.
 - A service that the seller does not provide needs the word `none` as its transition end. A blank there means "No end date" and makes the plan `INCOMPLETE`. `none` next to notice days, a cost or the decision Keep in transition is a contradiction and is flagged. If every service says `none`, nothing can be compared, and the verdict says so.
 - A late service without a monthly cost shows "Cost unknown", never zero.
-- When a transition end has passed, the service counts as unknown until its exit criteria are met and the seller's copy is removed. A ready date in the past with open criteria is listed too.
+- When a transition end has passed, the service counts as unknown until its exit criteria are met and the seller's copy is removed. The same holds for a ready date in the past while exit criteria are open: confirm the date, or enter the new one.
 - A blank dependency means "waits for nothing". The kit cannot tell this from a dependency you forgot.
 
 ## What is in the workbook
@@ -91,7 +91,7 @@ Keeping the date costs less: 9,000 to keep it, 22,500 to extend, difference 13,5
 
 - Leave out `--slip` to see the plan as written. `--markdown` gives a table for a report, `--json` feeds other scripts. Without `--as-of` it uses today.
 - Exit codes: `0` everything leaves in time, `1` a service is late, `2` nothing is late but something is unknown or there is no end date to compare, `3` bad input.
-- The CSV needs `service`, `ready_date` and `validation_days`. It also uses `depends_on` (names separated by `;`), `transition_end` (a date, or `none`), `notice_days`, `monthly_cost`, `surcharge_pct`, `min_extension_months`, `decision` (Copy, Rebuild, Keep in transition or Retire), `exit_criteria`, `criteria_met` and `seller_copy_removed` (Yes or No). Other columns are ignored, but a name that looks like a misspelled one, such as `transition end`, is refused. Write dates as `YYYY-MM-DD` and amounts without thousands separators; anything else is refused, not guessed.
+- The CSV needs `service`, `ready_date` and `validation_days`. It also uses `depends_on` (names separated by `;`), `transition_end` (a date, or `none`), `notice_days`, `monthly_cost`, `surcharge_pct`, `min_extension_months`, `decision` (Copy, Rebuild, Keep in transition or Retire), `exit_criteria`, `criteria_met` and `seller_copy_removed` (Yes or No). Other columns are ignored, but a name that looks like a misspelled one, such as `transition end`, is refused. Write dates as `YYYY-MM-DD` and amounts without thousands separators; anything else is refused, not guessed. That includes `12.000`, which is twelve thousand in some countries and twelve in others: write `12000`.
 
 ## How the numbers are decided
 

@@ -60,9 +60,9 @@ class StalePlan(unittest.TestCase):
     def test_end_dates_in_the_past_are_not_in_time(self):
         code, out, _ = example(as_of="2027-09-01")
         self.assertEqual(code, 2)
-        self.assertIn("INCOMPLETE, 9 WITH UNKNOWNS", out)
+        self.assertIn("INCOMPLETE, 10 WITH UNKNOWNS", out)
         self.assertRegex(out, r"End date passed, confirm that the exit happened: Identity \(2027-06-30\), Mail")
-        self.assertIn("Ready date passed with exit criteria still open: Identity, Office network", out)
+        self.assertIn("Ready date passed with exit criteria still open, confirm the date: Identity, Office network", out)
 
     def test_a_signed_off_exit_is_closed(self):
         done = [(n, c, v) for n in NAMES for c, v in

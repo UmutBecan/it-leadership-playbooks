@@ -381,7 +381,7 @@ def calculation(book):
         for col, sheet, row, leave, late, cost, ask, status in (
                 (16, EXIT, XF + i, "G", "H", "J", "K", "L"), (17, WHATIF, WF + i, "C", "F", "H", "I", "J")):
             at = lambda x: f"'{sheet}'!{x}{row}"
-            c(col, f'=IF(OR(AND($C{b5 + i}<>"",$C{b5 + i}<>"OK"),$D{b5 + i}=1,{at(leave)}="No date",{at(leave)}="Check",'
+            c(col, f'=IF(OR(AND($C{b5 + i}<>"",$C{b5 + i}<>"OK"),$D{b5 + i}=1,$E{b5 + i}=1,{at(leave)}="No date",{at(leave)}="Check",'
                    f'{at(status)}="No end date",AND(N({at(late)})>0,OR(NOT(ISNUMBER({at(cost)})),'
                    f'NOT(ISNUMBER({at(ask)})),{at(status)}="As-of date missing"))),1,0)')
 
@@ -574,9 +574,10 @@ def transition(book):
         s.body(r, 13, f["setby"], False)
         s.body(r, 14, f["margin"], False, "0", "center")
         need, met = f"N({reg('K', rr)})", f"N({reg('L', rr)})"
-        s.body(r, 15, f'=IF(A{r}="","",IF({CALCS}!D{POINTS + i}=1,"End passed, confirm exit",IF({need}=0,"No criteria written",'
+        s.body(r, 15, f'=IF(A{r}="","",IF({CALCS}!D{POINTS + i}=1,"End passed, confirm exit",'
+                      f'IF({CALCS}!E{POINTS + i}=1,"Ready passed, confirm date",IF({need}=0,"No criteria written",'
                       f'IF({met}<{need},"Open criteria: "&({need}-{met}),'
-                      f'IF({reg("N", rr)}<>"Yes","Seller\'s copy remains","Closed")))))', False)
+                      f'IF({reg("N", rr)}<>"Yes","Seller\'s copy remains","Closed"))))))', False)
         s.ws.row_dimensions[r].height = 18
     s.mark(f"G{XF}:L{XE}", f'N($H{XF})>0')
     s.mark(f"G{XF}:L{XE}", f'OR($G{XF}="No date",$G{XF}="Check",$L{XF}="No end date")')
@@ -584,7 +585,7 @@ def transition(book):
     s.mark(rng("N"), f'AND(ISNUMBER($N{XF}),N($N{XF})<0)')
     s.mark(rng("N"), f'AND(ISNUMBER($N{XF}),N($N{XF})<={SMALL_MARGIN})', tight=True)
     s.mark(rng("O"), f'$O{XF}="Closed"', good=True)
-    s.mark(rng("O"), f'$O{XF}="End passed, confirm exit"')
+    s.mark(rng("O"), f'OR($O{XF}="End passed, confirm exit",$O{XF}="Ready passed, confirm date")')
     s.mark("N8:N9", "N8>0")
     s.mark("B5", "$B$5>0")
     s.mark("F5:F6", "F5>0")
@@ -626,6 +627,7 @@ def what_if(book):
     s.field(9, "Services with unknowns", "=" + unknown_count("Q"), False, "0", col=9, span=2, bold=True)
     s.field(4, "No transition service", f'=COUNTIF({rng("J")},"No transition service")', False, "0", col=9, span=2, bold=True)
     s.field(10, "End passed, exit not closed", f'=SUM({points("$D")})', False, "0", col=9, span=2, bold=True)
+    s.field(10, "Ready passed, criteria open", f'=SUM({points("$E")})', False, "0", col=5, span=3, bold=True)
     s.put(11, 1, f'=IFERROR(IF({PROBLEM}<>"","Cannot compare: see the headline",IF(C8="Days missing","Enter the days the service slips",IF(OR(NOT(ISNUMBER(C8)),' + out + '>0),'
                  '"Cannot compare: a cost, an exit date, an end date or the service is missing",'
                  'IF(NOT(AND(ISNUMBER(C7),N(C7)>=0)),"Enter the cost of keeping the date to compare",'
@@ -674,6 +676,7 @@ def what_if(book):
     s.mark("K8", "K8>0", tight=True)
     s.mark("K9:K10", "K9>0")
     s.mark("H9", "N($H$9)<0")
+    s.mark("H10", "H10>0")
     s.freeze(None, WE)
 
 

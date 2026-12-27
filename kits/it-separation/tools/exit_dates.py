@@ -80,9 +80,14 @@ def parse_whole(text, label, minimum=0):
 
 
 def parse_amount(text, label):
+    """12.000 is twelve thousand in some countries and twelve in others, so it is refused."""
     text = (text or "").strip()
     if not text:
         return None
+    if re.fullmatch(r"\d{1,3}\.\d{3}", text):
+        whole = int(text.replace(".", ""))
+        raise RegisterError(f"{label}: {text!r} can mean two different numbers; write {whole} or {whole}.00 "
+                            f"if the dot separates thousands, {text}0 if it is a decimal point")
     try:
         if not re.fullmatch(r"\d+(\.\d+)?", text):
             raise InvalidOperation
@@ -255,7 +260,7 @@ def is_unknown(r):
     """True if a missing or contradictory input leaves any part of this row's answer open."""
     return bool(r["extension"] in (NO_READY, NO_VALIDATION, NO_END, NO_NOTICE) or r["cost_missing"]
                 or r["retired_dependencies"] or r["decision_unknown"] or r["absent_columns"]
-                or r["end_passed"])
+                or r["end_passed"] or r["ready_passed"])
 
 
 def summarize(results):
@@ -355,7 +360,7 @@ def findings(results, as_of, summary, slip_note, comparison):
          [r["service"] for r in results if r["none_contradicted"]]),
         ("End date passed, confirm that the exit happened",
          [f"{r['service']} ({r['transition_end']})" for r in results if r["end_passed"]]),
-        ("Ready date passed with exit criteria still open", summary["ready_passed"]),
+        ("Ready date passed with exit criteria still open, confirm the date", summary["ready_passed"]),
         ("Depends on a retired service", [f"{r['service']} ({', '.join(r['retired_dependencies'])})"
                                           for r in results if r["retired_dependencies"]]),
         ("Decision not recognised", [r["service"] for r in results if r["decision_unknown"]]),

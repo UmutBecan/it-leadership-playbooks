@@ -158,7 +158,7 @@ class Structure(unittest.TestCase):
         self.assertEqual(start[CHOICE][4][0], start[NOTES][1][0])
         self.assertEqual(passed[NOTES][1][0], "Small-margin services: next notice date none open, passed 5, unknown 0")
         for block in (PLAN, SLIP):
-            self.assertEqual(stale[block][0][0], "INCOMPLETE, 9 WITH UNKNOWNS")
+            self.assertEqual(stale[block][0][0], "INCOMPLETE, 10 WITH UNKNOWNS")
             self.assertEqual(closed[block][0][0], "ALL IN TIME")
         self.assertEqual((stale[NOTES][0][13], stale[NOTES][1][13], stale[CHOICE][0][10]), (9, 10, 9))
         self.assertEqual(stale[ROWS_][0][14], "End passed, confirm exit")
