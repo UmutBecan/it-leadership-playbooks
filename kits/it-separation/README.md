@@ -1,0 +1,96 @@
+# IT separation workbook: transition service exit dates and extension cost
+
+A business unit has been sold and the seller still runs some of its IT under a transition service agreement (TSA). This kit answers the questions that follow: which services can leave the seller by the end date, which dependency holds them back, what a delay costs, and when is the last day to ask for an extension.
+
+**[Download the workbook](https://github.com/UmutBecan/it-leadership-playbooks/raw/main/kits/it-separation/it-separation-workbook.xlsx)** (xlsx, no macros). It opens with a completed example. Replace the yellow cells with your own data.
+
+![The What-if slip sheet. Identity is ready 21 days late. Identity, ERP, file service and remote access leave on 2027-07-20, 20 days after the transition ends. The extension costs 22,500; keeping the date costs 9,000. Notice must be given by 2027-05-31.](../../docs/assets/it-separation-slip.png)
+
+*Example data. Every name, date and amount on this page and in the files is invented.*
+
+**What the example shows.** ERP is ready on 2027-06-01, but it needs identity, which is ready on 2027-06-15. With 14 days of validation it leaves on 2027-06-29, one day before the transition ends. If identity slips three weeks, four services are 20 days late and three of them bill an extra month with a 25% surcharge: 15,000 + 5,000 + 2,500 = 22,500. Extra help to keep the identity date costs 9,000, so it is the cheaper choice. Decide before 2027-05-31, the last day to give 30 days' notice.
+
+## Limits
+
+- **A general method, not legal advice.** Your agreement decides how notice, months and surcharges are counted. Read it before you use a date from here.
+- **The extension cost is a general method too.** It counts the fee only: no staff time, business delay or penalties. It assumes that the money spent on keeping the date really keeps it.
+- A dependency means "must be ready before validation can start". If a service must wait until the other one is *validated*, enter that later date.
+- The seller has dependencies as well. Its own sign-in service, for example, usually has to run until the last service that uses it has left. Check that side by hand.
+- Calendar days, not working days. Employee transfer, tax and competition questions are out of scope.
+- The workbook holds 30 services, three dependencies each, in chains of up to 9 links. The script has no such limit.
+
+## What is in the workbook
+
+| Sheet | What it tells you |
+|---|---|
+| Service register | Copy, rebuild, keep in transition or retire; owner on each side, dependencies, exit criteria, seller's copy removed. Flags unknown names, duplicates and loops |
+| Transition and exit | Earliest exit, days late, months billed, extension cost, last day to ask, and which service sets the date |
+| What-if slip | The same after one service slips, and whether to pay for speed or for an extension |
+| Day 1 readiness | Ready or Not ready for the few services the new company cannot work without, with the blocking item. No percentage |
+| Contracts and licences | Transfer, new contract or end; supplier consent, date, owner |
+| Access | Who has access to which side, and what is past its end date |
+| Decision log | The decision, the alternative and the reason |
+| Calculation | How dependencies are followed. Nothing to fill in |
+
+## The same calculation as a script
+
+For more services, or to keep the register in version control, use [`tools/exit_dates.py`](tools/exit_dates.py). Python 3.10+, standard library only; it reads one CSV and writes nothing.
+
+```
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/it-separation
+python tools/exit_dates.py example-service-register.csv --as-of 2027-03-22 --slip "Identity=21" --keep-date-cost 9000
+```
+
+Output on the example register:
+
+```
+VERDICT: 4 SERVICES LATE
+As of 2027-03-22. Case: Identity is ready 21 days later
+
+Service            Earliest exit  Transition end  Days late  Months billed  Extension cost  Last day to ask  Date set by
+-----------------  -------------  --------------  ---------  -------------  --------------  ---------------  -----------
+Identity           2027-07-20     2027-06-30             20              1               0  2027-05-31       own date
+Office network     2027-03-29     -                       -              -               -  -                own date
+Mail               2027-07-16     2027-07-31              0              0               0  2027-07-01       Identity
+ERP                2027-07-20     2027-06-30             20              1          15,000  2027-05-31       Identity
+Invoice scanning   2027-07-13     2027-07-31              0              0               0  2027-07-01       Identity
+File service       2027-07-20     2027-06-30             20              1           5,000  2027-05-31       Identity
+Remote access      2027-07-20     2027-06-30             20              1           2,500  2027-05-31       Identity
+Payroll            2027-06-27     2027-06-30              0              0               0  2027-05-01       own date
+Phones             2027-05-05     2027-06-30              0              0               0  2027-05-31       own date
+Reporting archive  2027-05-24     2027-06-30              0              0               0  2027-05-31       own date
+
+Extension cost: 22,500
+First notice date: 2027-05-31 (70 days left)
+The slip adds 22,500 to the plan
+Keeping the date costs less: 9,000 to keep it, 22,500 to extend, difference 13,500
+```
+
+- Leave out `--slip` to see the plan as written. `--markdown` gives a table for a report, `--json` feeds other scripts. Without `--as-of` it uses today.
+- Exit codes: `0` everything leaves in time, `1` a service is late, `2` nothing is late but a ready date is missing, `3` bad input.
+- The CSV needs `service`, `ready_date` and `validation_days`. It also uses `depends_on` (names separated by `;`), `transition_end`, `notice_days`, `monthly_cost`, `surcharge_pct` and `min_extension_months`. Other columns are ignored. Write dates as `YYYY-MM-DD` and amounts without thousands separators; anything else is refused, not guessed.
+
+## How the numbers are decided
+
+- **Earliest exit** = the latest ready date of the service and everything it depends on, directly or through another service, plus its validation days.
+- **Months billed** = whole months after the end date needed to reach the exit, and never less than the minimum extension. An end date on the last day of a month stays on the last day of a month: from 30 June, one month covers up to 31 July.
+- **Extension cost** = months billed x monthly cost x (1 + surcharge).
+- **Last day to ask** = transition end minus notice days.
+- A missing ready date or monthly cost is shown as missing and named. It is never counted as zero.
+
+## Five rules behind it
+
+1. Decide per service: copy, rebuild, keep in transition or retire. Write down who decided.
+2. Inventory contracts and licences like systems.
+3. Give every access across the two companies an end date.
+4. Finish or restart open workflows before the switch.
+5. Remove the seller's copy of the data, and sign it off.
+
+The full method is in [IT separation for a divested asset](../../playbooks/it-separation-for-a-divested-asset.md).
+
+## How it was checked
+
+The tests compare the values stored in the workbook with the script and with a second calculation written separately. An optional test fills the workbook with random registers in desktop Excel and compares every result with the script (`tests/test_it_separation_excel.py`). Not tested in LibreOffice or Google Sheets.
+
+The workbook is generated by [`build/build_workbook.py`](build/build_workbook.py), for maintainers only: it needs Windows, Excel and openpyxl. You need none of these to use the kit.
