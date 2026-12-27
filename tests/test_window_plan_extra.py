@@ -58,6 +58,20 @@ class ParallelRunTests(MatrixCase):
         self.assertEqual((p["verdict"], p["warnings"]), (w.FITS, []))
 
 
+class UnclearCellTests(MatrixCase):
+    def test_blank_or_unreadable_tier_or_wave_is_at_risk(self):
+        for cells in ("8,Tier 0,1", "8,T4,1", "8,,1", "8,T2,wave 1", "8,T2,1.0", "8,T2,"):
+            with self.subTest(cells=cells):
+                p = self.plan(self.tolerance("HR," + cells), "HR")
+                self.assertEqual(p["verdict"], w.AT_RISK)
+                self.assertIn("HR: a tier or wave in the matrix is blank or cannot be read", p["warnings"][0])
+
+    def test_unreadable_tier_in_one_of_two_rows_still_warns(self):
+        for lines in (("HR,8,Tier 0,1", "HR,8,T2,1"), ("HR,8,T2,1", "HR,8,Tier 0,1")):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.plan(self.tolerance(*lines), "HR")["verdict"], w.AT_RISK)
+
+
 class DuplicateRowTests(MatrixCase):
     STRICT, LOOSE = "Finance,1,T1,1", "Finance,48,T3,2"
 

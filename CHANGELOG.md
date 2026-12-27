@@ -10,7 +10,7 @@ Keep a Changelog format; Semantic Versioning for tagged releases. Dates are Euro
 - Templates: disaster recovery test plan and one-page test report, built from method note 1.
 - Mail steps for the migration set: a "Mail moves only" block in the cutover runbook, a sender authentication row in the parity checklist, and two sections in the kit (copy before the weekend; mail records before and after the MX change).
 ### Fixed
-- Migration window planner: units run by wave, then tolerant tiers before strict ones, as the project migration method says; before, T0 units ran first. A T0 unit in the plan now gives a warning, so the verdict is at best AT RISK.
+- Migration window planner: units are queued by wave, then tolerant tiers before strict ones, as the project migration method says; before, T0 units ran first. A T0 unit in the plan now gives a warning, so the verdict is at best AT RISK. A blank or unreadable tier or wave does the same.
 - Migration window planner: a unit with several rows in the tolerance matrix is planned by its strictest values. Before, the last row replaced the others.
 ### Removed
 - Compiled Python files (`__pycache__`), which held absolute paths from the author's machine; a `.gitignore` keeps them out.

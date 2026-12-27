@@ -68,6 +68,9 @@ Rollback steps:
 - [ ] Every system has an owner, a definition of working and a verifier
 - [ ] Network changes reviewed
 - [ ] Service accounts and licenses checked
+- [ ] Current backup of the systems in scope taken, and a restore from it checked
+- [ ] Replication state recorded before the failover: ______
+- [ ] How writes on the normal site are stopped while the recovery site is live: ______
 - [ ] Stop criteria and rollback steps agreed with the decision maker
 - [ ] Everyone in the communication plan informed
 - [ ] Place for evidence ready: ______

@@ -93,8 +93,11 @@ def merge_strictest(a, b):
     """Combine two rows of one unit: lowest tier, latest wave, smallest outage. Blanks do not count."""
     outages = [x["max_outage_h"] for x in (a, b) if x["max_outage_h"] is not None]
     waves = [x["wave"] for x in (a, b) if x["wave"] != LAST]
-    return {"name": a["name"], "tier": min(a["tier"], b["tier"]),
-            "wave": max(waves, default=LAST), "max_outage_h": min(outages, default=None)}
+    out = {"name": a["name"], "tier": min(a["tier"], b["tier"]),
+           "wave": max(waves, default=LAST), "max_outage_h": min(outages, default=None)}
+    if a.get("unclear") or b.get("unclear"):
+        out["unclear"] = True
+    return out
 
 
 def priority(entry):
@@ -124,7 +127,7 @@ def read_tolerance(path):
             key = unit_key(r["Business unit"])
             if not key:
                 continue
-            m = re.fullmatch(r"\s*T(\d)\s*", r["Tier (T0-T3)"] or "", flags=re.I)
+            m = re.fullmatch(r"\s*T([0-3])\s*", r["Tier (T0-T3)"] or "", flags=re.I)
             wave = (r["Wave"] or "").strip()
             outage = (r["Max outage (hours)"] or "").strip()
             entry = {
@@ -133,6 +136,8 @@ def read_tolerance(path):
                 "wave": int(wave) if wave.isdigit() else LAST,
                 "max_outage_h": number(outage, "Max outage (hours)") if outage else None,
             }
+            if (not m and (r["Tier (T0-T3)"] or "").strip()) or (wave and not wave.isdigit()):
+                entry["unclear"] = True  # written but unreadable; the plan warns even if another row is clear
             out[key] = merge_strictest(out[key], entry) if key in out else entry
     return out
 
@@ -212,6 +217,10 @@ def build_plan(rows, tol, start, end, mail_rate, file_rate, concurrency,
                         "tolerance: " + ", ".join(u or "(blank)" for u in unknown) + ".")
     rollback_outage_h = (roll_s + ttl_s) / 3600
     for k, b in ordered:
+        t = tol.get(k)
+        if t and (t.get("unclear") or LAST in (t["tier"], t["wave"])):
+            warnings.append(f"{b['unit']}: a tier or wave in the matrix is blank or cannot be read; "
+                            "write tiers as T0 to T3 and waves as whole numbers.")
         if tol.get(k, {}).get("tier") == 0:
             warnings.append(f"{b['unit']}: tier T0 needs a parallel run, not a cutover window.")
         mo = tol.get(k, {}).get("max_outage_h")

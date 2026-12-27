@@ -37,12 +37,12 @@ Before the window:
 - [ ] One SPF record that includes the new service and still includes every other service that sends for the domain
 - [ ] DKIM records for the new service ready, and who switches signing on: ______
 - [ ] License plan checked against the migration method: some methods assign licenses only after the batch has started
-- [ ] Checked whether completing the migration batch also changes mail forwarding; if it does, it belongs after the go decision
+- [ ] Checked whether completing the migration batch also changes mail forwarding; if it does, the batch is set to complete manually, after the go decision
 
 After the MX change:
 - [ ] Test message sent outside the organization; SPF, DKIM and DMARC results read in its headers
 - [ ] Mail that still reaches the old service has a route to the new one: either the sync keeps running, or the old service forwards
-- [ ] That route stays in place for at least 72 hours. If it is the sync, the migration batch is deleted only after a sync that is later than the last mail delivered to the old side
+- [ ] That route stays in place for at least 72 hours after the MX change. If it is the sync, the migration batch is deleted only after a sync that is later than the last mail delivered to the old side
 - [ ] Autodiscover points to the new service
 
 ## Point of no return
@@ -53,7 +53,9 @@ Time: ______  Decision by: ______  Criteria: ______
 2.
 3.
 
-Mail moves only: mail already delivered to the new service after the switch is copied back by: ______
+Mail moves only:
+- [ ] Any forwarding from the old service to the new one is removed for every user by: ______ (completing a Google Workspace migration batch adds it)
+- [ ] Mail already delivered to the new service after the switch is copied back by: ______
 
 ## After the window
 - [ ] Hypercare staffed; first-day issue list owner named
