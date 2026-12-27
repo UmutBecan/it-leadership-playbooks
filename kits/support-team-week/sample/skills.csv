@@ -1,0 +1,7 @@
+task,critical,Technician A,Technician B,Technician C,Technician D
+Restore files from backup,yes,,,,x
+Change call routing on the phone system,yes,,x,,
+Block a lost or stolen laptop,yes,x,x,x,x
+Reset access after an account lockout,yes,x,,x,x
+Replace a failed office switch,yes,x,x,,x
+Set up a meeting room,no,,,x,

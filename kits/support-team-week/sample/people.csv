@@ -1,0 +1,5 @@
+person,contract_hours,leave_hours,meeting_pct,project_hours,next_leave_hours,next_project_hours
+Technician A,40,0,10,8,0,8
+Technician B,40,0,10,10,0,10
+Technician C,40,0,10,6,0,6
+Technician D,40,40,10,0,0,0
