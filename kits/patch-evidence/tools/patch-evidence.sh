@@ -155,35 +155,92 @@ read_lists() {
     fi
 }
 
+# apt_read <apt-get|apt-cache> <arguments>
 # The cache paths point to a folder that does not exist, so apt builds its cache in
 # memory and writes no cache file, even as root.
+apt_read() {
+    tool=$1; shift
+    "$tool" -o Dir::Cache::pkgcache=/nonexistent/pkgcache.bin \
+            -o Dir::Cache::srcpkgcache=/nonexistent/srcpkgcache.bin "$@" </dev/null
+}
+
+# Lines "kept <package>" and "phased <package>": updates that the simulation leaves out.
+left_out() {
+    awk '/^The following packages have been kept back:|^Not upgrading:/{k="kept";next}
+         /^The following upgrades have been deferred|^Not upgrading yet due to phasing/{k="phased";next}
+         /^ /{if(k!="") for(i=1;i<=NF;i++) print k, $i; next}
+         {k=""}'
+}
+
+# Which of these kept back packages have a security update? Looks at every version above the
+# installed one. Returns 1 if apt gave no clear answer for one of them.
+kept_security() {
+    apt_read apt-cache policy "$@" 2>/dev/null | awk -v want=$# '
+        /^[^ ].*:$/{name=substr($0,1,length($0)-1); cand=""; on=0; hit=0; next}
+        $1=="Candidate:"{cand=$2; next}
+        /^ \*\*\* /{if(name!="" && cand!=""){n++; if(hit) print name}; name=""; on=0; next}
+        /^     [^ ]/{if($1==cand) on=1; next}
+        on && /-security\//{hit=1}
+        END{exit (n!=want)}'
+}
+
+# lines <text>: number of lines that are not empty
+lines() { printf '%s\n' "$1" | grep -c .; }
+
 # Held packages are counted: a hold hides an update, it does not install it.
+# Kept back and deferred updates are counted too: they are not installed either.
 read_pending() {
     if ! command -v apt-get >/dev/null 2>&1; then
         row pending_updates "could not check" "" "apt-get not found"
         row pending_security_updates "could not check" "" "apt-get not found"
         return
     fi
-    if out=$(apt-get -s -q --ignore-hold -o Debug::NoLocking=true \
-                -o Dir::Cache::pkgcache=/nonexistent/pkgcache.bin \
-                -o Dir::Cache::srcpkgcache=/nonexistent/srcpkgcache.bin dist-upgrade 2>&1 </dev/null); then
-        inst=$(printf '%s\n' "$out" | grep '^Inst ')
-        # The archive names stand in the last (...): "(2.36 Debian-Security:12/stable-security [amd64])"
-        secure=$(printf '%s\n' "$inst" | grep -i '([^()]*-security[^()]*)')
-        n=$(printf '%s' "$inst" | grep -c '^Inst ')
-        s=$(printf '%s' "$secure" | grep -c '^Inst ')
-        row pending_updates read "$n" "$(printf '%s\n' "$inst" | names)"
-        row pending_security_updates read "$s" "$(printf '%s\n' "$secure" | names)"
-    else
+    if ! out=$(apt_read apt-get -s -q --ignore-hold -o Debug::NoLocking=true dist-upgrade 2>&1); then
         why=$(printf '%s\n' "$out" | grep '^E:' | head -n 1)
         row pending_updates "could not check" "" "apt-get simulation failed: ${why:-no message}"
         row pending_security_updates "could not check" "" "apt-get simulation failed: ${why:-no message}"
+        return
     fi
+    inst=$(printf '%s\n' "$out" | awk '$1=="Inst"{print $2}')
+    # The archive names stand in the last (...): "(2.36 Debian-Security:12/stable-security [amd64])"
+    secure=$(printf '%s\n' "$out" | grep '^Inst ' | grep -i '([^()]*-security[^()]*)' | awk '{print $2}')
+    left=$(printf '%s\n' "$out" | left_out)
+    kept=$(printf '%s\n' "$left" | sed -n 's/^kept //p')
+    phased=$(printf '%s\n' "$left" | sed -n 's/^phased //p')
+    # apt's own total: updates that it leaves out without a list we know must not get lost.
+    total=$(printf '%s\n' "$out" | sed -n 's/.* and \([0-9][0-9]*\) not upgraded\.$/\1/p' | head -n 1)
+    unnamed=$((${total:-0} - $(lines "$left")))
+    [ "$unnamed" -gt 0 ] || unnamed=0
+
+    kept_secure= ; unclear=$unnamed
+    if [ -n "$kept" ]; then
+        # shellcheck disable=SC2086 # one argument per package
+        kept_secure=$(kept_security $kept) || unclear=$((unclear + $(lines "$kept")))
+    fi
+    also=
+    [ -n "$kept" ] && also="; kept back: $(printf '%s\n' "$kept" | names 8)"
+    [ -n "$phased" ] && also="$also; deferred by phasing: $(printf '%s\n' "$phased" | names 8)"
+    [ "$unnamed" -gt 0 ] && also="$also; $unnamed not named by apt"
+    # Kept back names first: they stay the longest, so the report can follow them.
+    row pending_updates read "$(($(lines "$inst") + $(lines "$left") + unnamed))" \
+        "$(printf '%s\n' "$kept" "$phased" "$inst" | names 15)$also"
+
+    s=$(($(lines "$secure") + $(lines "$kept_secure")))
+    if [ "$s" = 0 ] && [ "$unclear" -gt 0 ]; then
+        row pending_security_updates "could not check" "" \
+            "$unclear updates are kept back, and apt does not say whether they are security updates"
+        return
+    fi
+    also=
+    [ -n "$kept_secure" ] && also="; kept back: $(printf '%s\n' "$kept_secure" | names 8)"
+    row pending_security_updates read "$s" "$(printf '%s\n' "$kept_secure" "$secure" | names 8)$also"
 }
 
-# First package names of an "Inst" list on one line.
+# names <n>: the first n names from the input on one line, and how many more there are.
+# Stays short enough that clean() never cuts a name or the count.
 names() {
-    awk '$1=="Inst"{n++; if(n<=8) s=s (n>1?", ":"") $2} END{if(n>8) s=s " and " n-8 " more"; print s}'
+    awk -v max="$1" 'NF{n++; if(k==n-1 && n<=max && length(s $1)<500){k=n; s=s (n>1?", ":"") $1}}
+                    END{if(n>k) s=s " and " n-k " more"; print s}'
 }
 
 # "6.1.0-28-cloud-amd64" -> "cloud-amd64": only kernels of the same kind are compared.
@@ -263,16 +320,18 @@ read_old_libraries() {
         grep -Eq '^[^ ]+ ..x. .* /(usr|lib|lib32|lib64|bin|sbin|opt)/.* \(deleted\)$' "$d/maps" 2>/dev/null
         case $? in
             0)
-                unit=$(sed -n 's/.*\/\([^/]*\.service\).*/\1/p' "$d/cgroup" 2>/dev/null | tail -n 1)
-                [ -n "$unit" ] || unit=$(head -n 1 "$d/comm" 2>/dev/null)
-                list="$list${unit:-process ${d##*/}}
+                # A service inside a login session counts as that session (user@1000.service).
+                unit=$(sed -n 's/.*\/\(user@[0-9]*\.service\).*/\1/p;t
+                               s/.*\/\([^/]*\.service\).*/\1/p' "$d/cgroup" 2>/dev/null | tail -n 1)
+                [ -n "$unit" ] || unit=$(head -n 1 "$d/comm" 2>/dev/null | tr ' ' '_')
+                list="$list${unit:-process-${d##*/}}
 " ;;
             1) ;;
             *) [ -d "$d" ] && hidden=$((hidden + 1)) ;;
         esac
     done
     if [ -n "$list" ]; then
-        row restart_old_libraries yes "" "$(printf '%s' "$list" | sort -u | tr '\n' ' ')"
+        row restart_old_libraries yes "" "$(printf '%s' "$list" | sort -u | names 20 | tr -d ',')"
     elif [ "$seen" = 0 ]; then
         row restart_old_libraries "could not check" "" "no process could be read"
     elif [ "$MYUID" != 0 ]; then
