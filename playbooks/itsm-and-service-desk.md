@@ -1,6 +1,6 @@
 # IT service management and the service desk
 
-*An operating model that works for a company of a few hundred people. It is tool-neutral.*
+*An operating model for a mid-sized company. It is tool-neutral.*
 
 ## Goal
 

@@ -16,7 +16,7 @@ For each service in scope record: owner, users and units, dependencies (other sy
 |---|---|
 | How long can you be without it before work stops? | Sets the maximum outage window |
 | Can you work read-only for a while? | Allows a freeze instead of an outage |
-| When are your fixed peaks (closing, payroll, audits, field operations)? | Sets blackout dates |
+| When are your fixed peaks (closing, payroll, audits, customer campaigns)? | Sets blackout dates |
 | What is the worst thing that could go wrong for you? | Sets rollback criteria |
 | Who decides for your unit during the window? | Names the approver and the contact |
 

@@ -1,0 +1,5 @@
+work_type,kind,number_per_week,minutes_each
+Incidents,queue,90,25
+User requests,queue,60,40
+New starter set-up,scheduled,4,180
+Routine checks,scheduled,5,120

@@ -19,12 +19,12 @@ Group shares by owning unit and rate each unit with the tolerance questions in [
 ## Steps
 
 1. **Inventory shares:** owner, size, file count, largest and deepest paths, open-file patterns, quotas, shadow copy and backup settings.
-2. **Clean before you move:** agree with owners what can be archived or deleted. Moving less is the cheapest optimization.
+2. **Clean before you move:** agree with owners what can be archived or deleted. Moving less is the cheapest optimization. If the target is SharePoint, Teams or OneDrive, [check the share for long paths and invalid names](../kits/microsoft-365-weekend-migration/file-share-check.md) at this point; the same script gives size and age per top-level folder.
 3. **Find hard-coded references:** logon scripts, group policy drive maps, shortcuts, application configuration, documents and spreadsheets with links, scheduled jobs, scanners that save to a share, printers and multifunction devices.
 4. **Prepare the target:** same or larger capacity, permissions model decided, antivirus exclusions, backup job, monitoring and quotas ready.
 5. **Seed the data** ahead of time with a copy tool that preserves timestamps and permissions, and keep the log.
 6. **Synchronize deltas** until the last pass takes minutes.
-7. **Cutover window:** announce a freeze; make the source read-only; run the final delta; compare file counts, sizes and a sample of checksums; compare permission exports of source and target; add the new folder target and disable the old one; test as users from several units.
+7. **Cutover window:** announce a freeze; make the source read-only; run the final delta; compare file counts, sizes and a sample of checksums; compare permission exports of source and target ([Compare-FileCopy.ps1](../kits/file-server-migration/README.md) does these comparisons and writes a sign-off); add the new folder target and disable the old one; test as users from several units.
 8. **Keep the old data** read-only for an agreed period, then archive and remove it with a ticket.
 
 ## Permissions during the move

@@ -1,0 +1,7 @@
+System,Owner,Depends on,"""Working"" means",Verifier,Start minutes,Target time to recover (RTO),Target data loss (RPO)
+Network and name service,Network team,,A laptop at the recovery site opens the sign-in page by name,Service desk,20,,
+Directory,Identity team,Network and name service,A test user signs in with a password and second factor,Service desk,15,,
+Database,Database team,Directory,The newest order in the database matches the order list printed before the test,Finance key user,40,,15
+ERP,Business applications,Database; Directory,A clerk opens today's orders and posts a test invoice,Finance key user,40,2h,15
+Mail,Collaboration team,Directory,A test user sends a message to an outside address and gets the reply,Service desk,25,4h,1h
+Document archive,Business applications,Directory,A clerk opens a contract filed last week,,20,4h,1d

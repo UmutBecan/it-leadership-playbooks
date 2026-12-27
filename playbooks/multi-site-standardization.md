@@ -1,6 +1,6 @@
 # Standardizing IT across several sites
 
-*How to bring three campuses or offices onto one way of working. This is an anonymized method from a multi-campus environment.*
+*How to bring several sites onto one way of working. A general method; no organization or site is described.*
 
 ## What I'm aiming for
 
@@ -13,7 +13,7 @@ One standard stack, one directory, one backup approach and one support model acr
 3. **Rank by risk reduced.** Start where one change removes the most risk or cost.
 4. **Join identities.** Bring user accounts into one domain structure so access, policy and support are the same everywhere.
 5. **Standardize operations.** Use common naming, documentation, update rules, backup checks and support routines.
-6. **Frame each change as a benefit.** Say faster access for teachers, fewer outages and simpler support. Don't hand people a list of technology.
+6. **Frame each change as a benefit.** Say faster sign-in, fewer outages and simpler support. Don't hand people a list of technology.
 
 ## Reference stack (illustrative)
 

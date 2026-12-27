@@ -1,6 +1,6 @@
 # Security hardening baseline
 
-*A layered set of controls for a company of a few hundred people. Generic and vendor-neutral.*
+*A layered set of controls for a mid-sized company. Generic and vendor-neutral.*
 
 The aim is simple: make the common attacks fail, or at least make them visible, using controls a small team can run every day.
 

@@ -1,0 +1,16 @@
+# Example values, invented. Replace every number and date with your own.
+# minimum_revision: take build and revision from the vendor's release page each month.
+# support_ends: the last day your release gets security updates, with the support you pay for.
+setting,applies_to,value,effective_date
+max_report_age_days,,7,
+max_package_list_age_days,,7,
+max_days_pending_security,,14,
+max_days_pending_restart,,7,
+days_to_send_report,,7,
+check_old_libraries,,yes,
+max_days_since_last_change,,60,
+max_days_pending_other,,45,
+minimum_revision,windows 17763,8000,2026-12-08
+minimum_revision,windows 20348,5000,2026-12-08
+support_ends,debian 12,2028-06-30,
+support_ends,ubuntu 24.04,2029-04-30,

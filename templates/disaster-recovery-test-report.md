@@ -2,6 +2,8 @@
 
 One page for management. Send it the same day; put the logs and the details for engineers in an appendix. The plan it refers to: [test plan](disaster-recovery-test-plan.md).
 
+If the times are in a CSV log, the [recovery test kit](../kits/disaster-recovery-test/README.md) can fill most of this report for you. See a [generated example](../kits/disaster-recovery-test/example/report.md).
+
 | Field | Entry |
 |---|---|
 | Test date | |

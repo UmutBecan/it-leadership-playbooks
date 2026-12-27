@@ -15,3 +15,36 @@ jobs:
           python-version: "3.12"
       - run: python -m unittest discover -s tests
       - run: python scripts/check_redaction.py .
+  windows-powershell:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compare-FileCopy tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\kits\file-server-migration\tests\Test-CompareFileCopy.ps1 -WorkDir $env:RUNNER_TEMP
+      - name: Compare-FileCopy folder identity tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\kits\file-server-migration\tests\Test-FolderIdentity.ps1 -WorkDir $env:RUNNER_TEMP
+      - name: Compare-FileCopy linked top folder tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\kits\file-server-migration\tests\Test-LinkedRoot.ps1 -WorkDir $env:RUNNER_TEMP
+      - name: File share check tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\test_share_for_sharepoint.ps1
+      - name: File share check, output folder and links tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\test_share_for_sharepoint_extra.ps1
+      - name: File share check, file lists tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\test_share_for_sharepoint_lists.ps1
+      - name: File share check, wrong source root tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\test_share_for_sharepoint_noroot.ps1
+      - name: Patch evidence collector tests (Windows PowerShell 5.1)
+        run: python -m unittest tests.test_patch_evidence_ps
