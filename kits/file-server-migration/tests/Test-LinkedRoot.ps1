@@ -71,6 +71,13 @@ function New-PatchedTool([string]$Find, [string]$Replace) {
 function Get-NetworkPath([string]$Path) { return '\\localhost\' + $Path.Substring(0, 1) + '$' + $Path.Substring(2) }
 
 [void](New-Item -ItemType Directory -Path $work)
+# Fixed permissions for the test folder. A CREATOR OWNER entry on the disk would add entries of its own to every new folder.
+$workInfo = New-Object IO.DirectoryInfo($work); $workAcl = New-Object Security.AccessControl.DirectorySecurity
+$workAcl.SetAccessRuleProtection($true, $false)
+foreach ($sid in [Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544') {
+    $workAcl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+}
+$workInfo.SetAccessControl($workAcl)
 $letter = ''
 try {
     $shareHides = 'hides from this account'

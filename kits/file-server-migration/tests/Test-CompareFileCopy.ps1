@@ -90,6 +90,13 @@ $everyone = New-Object Security.Principal.SecurityIdentifier('S-1-1-0')
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
 
 [void](New-Item -ItemType Directory -Path $work)
+# Fixed permissions for the test folder. A CREATOR OWNER entry on the disk would add entries of its own to every new folder.
+$workInfo = New-Object IO.DirectoryInfo($work); $workAcl = New-Object Security.AccessControl.DirectorySecurity
+$workAcl.SetAccessRuleProtection($true, $false)
+foreach ($sid in [Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544') {
+    $workAcl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+}
+$workInfo.SetAccessControl($workAcl)
 try {
     # ----- Identical trees; nothing is changed by the run -----
     $p = New-Pair
@@ -250,8 +257,9 @@ try {
     $p = New-Pair; $file = New-Object IO.FileInfo("$p\T\a.txt")
     $acl = $file.GetAccessControl('Owner'); $admins = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
     $other = if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -eq $admins) { $me } else { $admins }
-    $changed = $true
-    try { $acl.SetOwner($other); $file.SetAccessControl($acl) } catch { $changed = $false }
+    # icacls changes the owner and nothing else; SetAccessControl may also rewrite the entries.
+    $ErrorActionPreference = 'Continue'; & icacls.exe "$p\T\a.txt" /setowner "*$($other.Value)" 2>&1 | Out-Null
+    $changed = $LASTEXITCODE -eq 0; $ErrorActionPreference = 'Stop'
     if ($changed) {
         $r = Invoke-Tool $p @('-Permissions')
         Check 'changed owner' ($r.Code -eq 1 -and $r.Perms.Count -eq 1 -and $r.Perms[0].Kind -ceq 'OwnerDiffers') (Show-Perms $p $r)
