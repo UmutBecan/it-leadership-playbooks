@@ -1,0 +1,11 @@
+class,group,sender,pattern,note
+ignore,,,"0 failed|0 errors|0 error|no errors|without errors|failed: 0|errors: 0|not resolved|not recovered|0 hata|hata yok|hatasız|başarısız: 0|çözülmedi",Phrases blanked before the rows below are tested. The rest of the subject is still read.
+recovery,job service quota,,"resolved|recovered|recovery|back online|back to normal|cleared|çözüldü|düzeldi|giderildi|normale döndü",Explicit end of a problem
+recovery,expiry,,"renewed|renewal completed|yenilendi",A renewal of the same item closes an expiry notice
+alert,job,,"fail|failed|failing|failure*|error*|aborted|cancelled with errors|did not complete|not completed|başarısız*|hata|hatası|hatalı|hatalar*|tamamlanamadı",Jobs and runs
+expiry,expiry,,"expire|expires|expired|expiring|expiry|expiration|süresi*dol*|sona er*|son kullanma*|geçerlilik*bit*",Date is taken only when the text states it clearly
+quota,quota,,"quota*|kota*|storage*%|storage*percent|storage*full|storage limit*|disk usage*%|disk space*%|mailbox*%|mailbox*full|depolama*%|disk kullanım*%|doluluk*%|posta kutusu*%",Percentage is taken only when the text states it clearly
+alert,security,,"suspicious*|unusual sign-in*|quarantine*|malware*|blocked sign-in*|şüpheli*|karantina*|zararlı*",No recovery row on purpose: nobody mails you that a suspicion was cleared
+alert,service,,"down|unreachable|offline|not responding|timeout|timed out|critical|warning|problem|alert|erişilemiyor|ulaşılamıyor|yanıt vermiyor|kritik|uyarı|arıza*|kesinti*",Services and devices
+recovery,job,,"succeeded|success|successful|successfully|passed|fixed|completed|finished|başarılı|başarıyla|tamamlandı",Good result of a job
+recovery,service,,"up:|is up|ok:|is ok|: ok|online|reachable|erişilebilir|çalışıyor",Service is back
