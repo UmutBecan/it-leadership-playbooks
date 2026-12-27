@@ -1,11 +1,11 @@
 """Morning check for a team whose systems report by e-mail. Reads an exported mailbox, offline.
 
-  1. What did not arrive?   expected reports compared with the messages received
-  2. What is really wrong?  repeated alerts grouped into problems, with recovery if one was mailed
-  3. What runs out?         expiry dates and quota steps, only when the text states them clearly
+  1. What did not arrive?       expected reports compared with the messages received
+  2. What is really wrong?      repeated alerts grouped into problems, with recovery if one was mailed
+  3. What must a person read?   expiry and quota notices, word for word, and everything no rule knows
 
-Design rule: what the tool does not recognise, it does not judge. It is listed under READ YOURSELF, and the
-result is then never "nothing needs attention". A word missing in rules.csv costs a line to read, not a failure.
+Design rule: the tool never interprets free text. It reads no date, percentage or 'not' out of a mail. What it cannot
+prove from words that are the same is shown, and the result is then never "nothing needs attention".
 
 Usage: python tools/daily_check.py INPUT --expected expected.csv --tz Europe/Istanbul
 INPUT is an mbox file, a folder of .eml files (or one .eml), or a CSV. Nothing is sent or changed.
@@ -19,80 +19,61 @@ import re
 import sys
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 from functools import lru_cache
 from pathlib import Path
 from statistics import median
 
-# Msg, header_date, parse_eml and parse_size are not used below: they are here so that one import gives the whole tool.
-from read_mail import (MARK, MAX_TEXT, RE_REL, RE_TIME, UTC, InputError, Msg, address, clean, fold, header_date, iso_date,
-                       mark_dates, open_csv, parse_eml, parse_size, read_input, zone_of)
+from read_mail import MAX_SUBJECT, MAX_TEXT, UTC, InputError, address, clean, fold, iso_date, open_csv, read_input, zone_of
 
 DAY = timedelta(days=1)
 RECENT = timedelta(days=3)      # a gap or an alert this young needs action; Friday is still seen on Monday
 STALE = timedelta(hours=24)     # newest message older than this: the export may be old
-ACT_DAYS = 7                    # an expiry this close belongs under "act today"
-QUOTA_ACT, QUOTA_SOON = 90, 70
 MONTHLY = timedelta(days=70)    # monthly reports are judged over at least this long: it always holds a whole month
 SILENCE = timedelta(days=8)     # no mail at all for longer than this: the export may have a hole
-SMALL = 0.5                     # smaller than half of the usual size
-SMALL_MIN_HISTORY = 4
+SMALL, SMALL_MIN_HISTORY = 0.5, 4       # smaller than half of the usual size, once 4 arrivals are known
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 # ---------- text ----------
 
 class Pattern:
-    """Plain words, not a regular expression, so no pattern can hang the run.
-
-    '|' separates alternatives, '*' stands for any text. Letters and digits at the edge of a
-    pattern match whole words only: 'error' does not match 'errors', 'error*' does.
-    """
+    """Plain words, not a regular expression, so no pattern can hang the run. '|' separates alternatives, '*' stands for
+    any text. Letters and digits at an edge match whole words only: 'error' does not match 'errors', 'error*' does."""
 
     def __init__(self, text):
-        self.text = text.strip()
-        self.alts = []
+        self.text, self.alts = text.strip(), []
         for alt in self.text.split("|"):
             alt = " ".join(fold(alt).split())
             pieces = [p for p in alt.split("*") if p]
-            if pieces:
-                self.alts.append((pieces, alt[0] != "*", alt[-1] != "*"))
+            out = []
+            for n, p in enumerate(pieces):      # a piece before a '*' reaches to the end of its word
+                left = r"(?<![^\W_])" if n == 0 and alt[0] != "*" and p[0].isalnum() else ""
+                right = "" if not p[-1].isalnum() else r"(?![^\W_])" if n == len(pieces) - 1 and alt[-1] != "*" else r"[^\W_]*"
+                out.append(re.compile(f"{left}({re.escape(p)}){right}"))
+            if out:
+                self.alts.append((sum(map(len, pieces)), out))
         if self.text and not self.alts and "*" not in self.text:
             raise InputError(f"pattern has no words: {text!r}")
 
     @staticmethod
-    def _find(s, piece, pos, left, right):
-        i = s.find(piece, pos)
-        while i >= 0:
-            j = i + len(piece)
-            cut_left = left and i > 0 and s[i].isalnum() and s[i - 1].isalnum()
-            cut_right = right and j < len(s) and s[j - 1].isalnum() and s[j].isalnum()
-            if not cut_left and not cut_right:
-                return i
-            i = s.find(piece, i + 1)
-        return -1
-
-    def _spans(self, s, alt, pos=0):
-        """Places of the pieces of one alternative, or None. A piece before a '*' reaches to the end of its word."""
-        pieces, left, right = alt
+    def _spans(s, pieces, pos=0):
+        """Places of the pieces of one alternative, or None."""
         out = []
-        for n, p in enumerate(pieces):
-            closed = right and n == len(pieces) - 1
-            i = self._find(s, p, pos, left and n == 0, closed)
-            if i < 0:
+        for p in pieces:
+            m = p.search(s, pos)
+            if not m:
                 return None
-            pos = end = i + len(p)
-            while not closed and p[-1].isalnum() and end < len(s) and s[end].isalnum():
-                end += 1
-            out.append((i, end))
+            pos = m.end(1)
+            out.append(m.span())
         return out
 
     def matches(self, folded):      # empty, or only stars: everything fits
-        return not self.alts or any(self._spans(folded, a) for a in self.alts)
+        return not self.alts or any(self._spans(folded, a) for _, a in self.alts)
 
     def blank(self, folded):
         """Remove the matched phrases. An alternative that matches only in part removes nothing."""
-        for alt in self.alts:
+        for _, alt in self.alts:
             spans = self._spans(folded, alt)
             while spans:
                 end = len(folded)
@@ -105,167 +86,72 @@ class Pattern:
     def union(cls, patterns):
         """All alternatives in one, longest first, so 'not completed' goes before 'completed'."""
         p = cls("")
-        p.alts = sorted((a for x in patterns for a in x.alts), key=lambda a: -sum(map(len, a[0])))
+        p.alts = sorted((a for x in patterns for a in x.alts), key=lambda a: -a[0])
         return p
 
 
-# ---------- expiry dates ----------
-
-# A date is an expiry date only when it stands right next to the expiry wording.
-RE_TIED_BEFORE = re.compile(r"(?:\bexpir\w*|\bvalid|\bson kullanma(?: tarihi)?|\b(?:dolmasina|ermesine|bitmesine|bitimine))"
-                            rf"(?: (?:date|on|at|by|is|as of|until|to)\b|[ :=(,{MARK}-])*$")
-RE_TIED_AFTER = re.compile(r" ?(?:(?:tarihinde|itibariyla|itibariyle|gunu) )?(?:dol(?:uyor|acak|ar|du)|sona er(?:iyor|ecek|er|di)|"
-                           r"bit(?:iyor|ecek|er|ti))\b| (?:until|till|before|to) (?:\w+ ){0,4}expir")
-RE_NOT_EXPIRING = re.compile(r"(?<![\w.,-])(?:not|no(?![ .:#]*[0-9])|never|none|cannot|\w+n['\u2019]t|0)(?![\w-]|[.,:][0-9])"
-                             r"(?! let\b| (?:been |yet |auto[ -]?)*renew)[^.;,:]{0,60}\bexpir")
-RE_EXPIRED = re.compile(r"(?:\bexpired(?: (?:on|for) \S+)?|\bdoldu|\bsona erdi)[ .!]*$")
-# These reasons do not matter when another sentence of the same mail gives the date.
-NEGATED = "negated or zero, so not read as an expiry"
-MAIL_DATE = "the date may be the date of the message"
-NO_DATE = "no expiry date stated"
-FORWARDED = "forwarded or a reply: the days count from an earlier, unknown date"
-
-
-def stated_expiry(text, sent_local, order, forwarded=False):
-    """(date, note, problem) for one piece of folded text. All None: nothing about a date in it."""
-    if RE_NOT_EXPIRING.search(text):
-        return None, "", NEGATED
-    text, found = mark_dates(text, order, sent_local)
-    if not found:
-        return (sent_local.date(), "reported as expired", None) if RE_EXPIRED.search(text) else (None, "", None)
-    problem = next((f[1] for f in found if f[1]), None)
-    if problem:
-        return None, "", problem
-    tied, loose = [], []
-    for i, f in enumerate(found):
-        at = text.index(chr(0xE000 + i))
-        near = RE_TIED_BEFORE.search(text[max(0, at - 80):at]) or RE_TIED_AFTER.match(text, at + 1)
-        (tied if near else loose).append(f)
-    fixed = {f[0] for f in tied if not f[2]}
-    others = {f[0] for f in loose if not f[2]}
-    if not tied:
-        later = any(d > sent_local.date() for d in others)
-        return None, "", "the date is not next to the expiry wording" if later else MAIL_DATE if others else NO_DATE
-    days = {f[0] for f in tied}
-    if others - fixed or len(fixed) > 1 or (not fixed and len(days) > 1):
-        return None, "", "more than one date"
-    if max(days) - min(days) > DAY:
-        return None, "", "date and number of days do not agree"
-    if fixed:
-        return min(fixed), "", None
-    return (None, "", FORWARDED) if forwarded else (min(days), tied[0][3], None)
-
-
-def expiries_in(m, sent_local, order, forwarded):
-    """Every expiry a message states, in the subject or in any sentence of the body.
-    Returns ([(date, note, host names)], [problems]). A clear date never hides a second date or an unclear one."""
-    found, problems, weak = {}, [], []
-    for sentence in [m.folded] + re.split(r"[.!?] ", fold(m.text or "")):
-        d, note, why = stated_expiry(sentence, sent_local, order, forwarded)
-        if d:
-            same = next((x for x in found if abs(x - d) <= DAY), d)
-            old = found.get(same, (note, frozenset()))
-            found[same] = (old[0], old[1] | names(m.folded + " " + sentence))
-        elif why:
-            (weak if why in (NEGATED, MAIL_DATE, NO_DATE, FORWARDED) else problems).append(why)
-    if len(m.text or "") >= MAX_TEXT:
-        problems.append("the mail is longer than the part that was read")
-    if not found and not problems:
-        problems = weak[:1] or ["no date in the text"]
-    return [(d, *rest) for d, rest in found.items()], problems
-
-
-# ---------- percentages ----------
-
-RE_PCT = re.compile(r"(?<![0-9.,])(?:%\s?([0-9]{1,3}(?:[.,][0-9]{1,2})?)|"
-                    r"([0-9]{1,3}(?:[.,][0-9]{1,2})?)\s?(?:%|percent\b|per cent\b)|yuzde ([0-9]{1,3})\b)(?:['\u2019][a-z]{1,4}\b)?")
-RE_FREE_AFTER = re.compile(r" ?(?:free|left|remaining|available|bos|kaldi)\b")
-RE_USED_AFTER = re.compile(r" ?(?:used|usage|full|in use|dolu|doldu|kullan\w*)\b")
-RE_FREE_BEFORE = re.compile(r"\b(?:free|remaining|available|low|kalan|bos)"
-                            r"(?: (?:disk|storage|mailbox|drive|space|depolama|alan\w*))*[ :=(]*$")
-RE_USAGE_BEFORE = re.compile(r"\b(?:usage|used|doluluk(?: orani)?)[ :=(]*$")
-RE_QUOTA_BEFORE = re.compile(r"\b(?:usage|used|quota|kota\w*|doluluk)(?: (?:is|at|now|has|reached|level|warning|alert|orani))*[ :=(]*$")
-RE_AT_BEFORE = re.compile(r"\b(?:is|are|at|now|reached)[ :]*$")
-RE_NOTHING_AFTER = re.compile(r"\s*(?:$|[,;.()!-]|(?:on|for|at|in) )")
-RE_FULL = re.compile(r"\bquota (?:is )?(?:exceeded|full|reached)\b|\bexceeded (?:\w+ ){0,3}quota\b|\b(?:is|are) full\b|"
-                     r"\b(?:disk|mailbox|drive|volume) full(?=$| on |[:!.,])|\bkota\w* (?:asildi|doldu)\b")
-
-
-def stated_percent(text, subject=""):
-    """(percent used, problem). Both None: nothing stated. The words next to the number decide between used and free.
-    A low value would hide the notice, so it is believed only when the number itself says 'used' or 'free'."""
-    values, unclear = set(), (None, "used or free is not stated clearly")
-    for m in RE_PCT.finditer(text):
-        v = float((m[1] or m[2] or m[3]).replace(",", "."))
-        before = text[max(0, m.start() - 80):m.start()]
-        sure = True
-        if RE_FREE_AFTER.match(text, m.end()):
-            v = 100 - v
-        elif not RE_USED_AFTER.match(text, m.end()):
-            sure = RE_USAGE_BEFORE.search(before) and RE_NOTHING_AFTER.match(text, m.end())
-            if RE_FREE_BEFORE.search(before):
-                v = 100 - v
-            elif not RE_QUOTA_BEFORE.search(before) and not (
-                    RE_AT_BEFORE.search(before) and re.search(r"\b(?:quota|usage|kota\w*)\b", subject + " " + text)):
-                return unclear
-        if v < 0:
-            return None, "percentage out of range"
-        if v < QUOTA_SOON and not sure:
-            return unclear
-        values.add(v)
-    if len(values) > 1:
-        return None, "more than one percentage"
-    if values:
-        return values.pop(), None
-    return (100.0, None) if RE_FULL.search(text) else (None, None)
-
-
-def percent_in(m):
-    """The usage a message states. The body is read when the subject gives no value, or one that would hide the notice."""
-    v, why = stated_percent(m.folded)
-    if m.text and not why and (v is None or v < QUOTA_SOON):
-        body, why = stated_percent(fold(m.text), m.folded)
-        v = None if why else max((x for x in (v, body) if x is not None), default=None)
-    return v, why
-
-
-# ---------- the shape of a subject ----------
-
-RE_PREFIX = re.compile(r"^(?:(?:re|fw|fwd|ynt|ilt) ?: ?){1,5}")
-RE_TAGS = r"^(?:\[[^\]]{1,40}\] ?){0,3}"
-RE_FORWARD = re.compile(RE_TAGS + r"(?:re|fw|fwd|ynt|ilt|aw|wg) ?:")
-RE_NOT_A_REPORT = re.compile(RE_TAGS + r"(?:(?:re|fw|fwd|ynt|ilt|aw|wg|read|okundu|recall|undeliverable|teslim edilemedi) ?:|"
-                             r"(?:automatic reply|auto(?:matic)?[- ]?(?:reply|response)|out of office|otomatik (?:yanit|cevap)|ofis disinda)\b)")
-RE_RUN = re.compile(r"\b(?:run|build|pipeline|workflow)\b")     # here '#12' is a run number, elsewhere it may be a name
-RE_END_ID = re.compile(r"\((?=[a-f]*[0-9])[0-9a-f]{7,40}\)$")
-RE_HEX = re.compile(r"\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,64}\b")
+# Dates and times are found only to be set aside, so that a daily report is one subject. Their value is never used.
+_DAY, _SEP = "(?:0?[1-9]|[12][0-9]|3[01])", "([-/.])"
+_NAME = ("(?:january|jan|ocak|february|feb|subat|march|mar|mart|april|apr|nisan|may|mayis|june|jun|haziran|july|jul|temmuz|"
+         "august|aug|agustos|september|sept?|eylul|october|oct|ekim|november|nov|kasim|december|dec|aralik)")
+STAMP = (rf"(?<![0-9])(?<![0-9]\.)(?:20[0-9]{{2}}{_SEP}{_DAY}\1{_DAY}(?:t[0-9]{{2}}:[0-9]{{2}}(?::[0-9]{{2}})?)?|"
+         rf"{_DAY}{_SEP}{_DAY}\2(?:20[0-9]{{2}})|"
+         rf"(?:0[1-9]|[12][0-9]|3[01]){_SEP}(?:0[1-9]|1[0-2])\3[0-9]{{2}}|"
+         rf"{_DAY}(?:st|nd|rd|th)?[ .-]{{1,3}}{_NAME}\b(?:[ ,.-]{{1,3}}20[0-9]{{2}})?|"
+         r"[0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?)(?!\.?[0-9])"
+         rf"|\b{_NAME}[ .]{{1,3}}{_DAY}(?:st|nd|rd|th)?(?![0-9])(?:[ ,]{{1,3}}20[0-9]{{2}}(?![0-9]))?")
 NUMBER = r"#?[0-9]+(?:[.,][0-9]+)*%?"
+RE_STAMP = re.compile(STAMP)
+# A date, a number, a word with its inner '-' and '.', or a symbol that may carry meaning (a cross, a tick, a question mark).
+RE_WORDS = re.compile(STAMP + r"|(?<![\w-])" + NUMBER + r"(?![\w-])|[^\W_]+(?:[-.][^\W_]+)*|"
+                      r"[^\w\s.,:;!()\[\]{}\"'`\u2019/\\|*=~+&@-]")
 RE_ID = re.compile(NUMBER + r"|(?=[a-f]*[0-9])[0-9a-f]{7,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|.*[0-9]{5}.*")
-# A number, a word with its inner '-' and '.', or a symbol that may carry meaning (a cross, a tick, a question mark).
-RE_WORDS = re.compile(r"(?<![\w-])" + NUMBER + r"(?![\w-])|[^\W_]+(?:[-.][^\W_]+)*|[^\w\s.,:;!()\[\]{}<>\"'`\u2019/\\|*=~+&@-]")
-RE_NAME = re.compile(r"(?<![\w@.-])[^\W\d_][\w-]*(?:[.@][\w-]+)*")
+# '#12' is a run number only right after 'run' or 'build', or after 'Run failed:'. Elsewhere it may be a name.
+RE_RUN = re.compile(r"\b(run|build|pipeline|workflow)( | (?:fail|succe|pass|fix|complet|cancel|recover)[a-z]*:[^#\n]{1,200})"
+                    r"#[0-9]+\b", re.I)
+RE_COMMIT = re.compile(r"\b(run|build|pipeline|workflow)\b(.*)\((?=[a-f]*[0-9])[0-9a-f]{7,40}\)$", re.I)
+RE_PREFIX = re.compile(r"^(?:(?:re|fw|fwd|ynt|ilt) ?: ?){1,5}")
+RE_NOT_A_REPORT = re.compile(r"^(?:\[[^\]]{1,40}\] ?){0,3}(?:(?:re|fw|fwd|ynt|ilt|aw|wg|read|okundu|recall|undeliverable|"
+                             r"teslim edilemedi) ?:|(?:automatic reply|auto(?:matic)?[- ]?(?:reply|response)|out of office|"
+                             r"otomatik (?:yanit|cevap)|ofis disinda)\b)")
+# Words that change nothing about which item is meant. Any other word that is left makes it another item.
+AUXILIARY = frozenset("is are has have been was were the your in on at of until tarihinde".split())
+
+
+def no_run_id(text):
+    return RE_COMMIT.sub(r"\1\2", RE_RUN.sub(r"\1\2", text))
 
 
 @lru_cache(maxsize=200_000)
 def words(folded):
-    """The words of a folded subject. Dates, times and an id in brackets at the end become '#'; numbers and names stay."""
-    s = mark_dates(RE_END_ID.sub("#", folded), None)[0]
-    return tuple(RE_WORDS.findall(RE_TIME.sub(" # ", re.sub(f"[{MARK}]", "#", s))))
+    return tuple(m[0] for m in RE_WORDS.finditer(folded))
 
 
 def loosen(word):
-    """'#' for a number or an id. Names such as srv-01 and IP addresses stay, so two machines are two problems."""
-    return "#" if word.count(".") != 3 and RE_ID.fullmatch(word) else word
+    """'#' for a date, a number or an id. Names such as srv-01 and IP addresses stay, so two machines are two problems."""
+    return "#" if RE_STAMP.fullmatch(word) or word.count(".") != 3 and RE_ID.fullmatch(word) else word
+
+
+def bare(folded):
+    """The words without dates, times and auxiliary words. Every other number and word stays."""
+    return [w for w in words(folded) if w != "#" and w not in AUXILIARY and not RE_STAMP.fullmatch(w)]
 
 
 def subject_key(folded):
     return tuple(map(loosen, words(folded)))
 
 
-def names(folded):
-    """Host names, domains and addresses: words with a digit, an inner dot or an '@'."""
-    s = RE_HEX.sub(" ", mark_dates(folded, None)[0])
-    return frozenset(w for w in RE_NAME.findall(s) if re.search(r"[0-9.@]", w))
+def quote(m):
+    """The first line of the body with a number, when the subject has none: verbatim, cut to the part around the number."""
+    alone = r"(?<![^\W_])(?<![^\W_][-.])[0-9]"      # the 01 of srv-01 is a name
+    if re.search(alone, m.subject):
+        return ""
+    lines = (m.text or "").split("\n")
+    at = next(((ln, x.start()) for rx in (alone, "[0-9]") for ln in lines if (x := re.search(rx, ln))), None)
+    if not at:
+        return "no number in the subject or the body: open the mail"
+    line, i = at[0], max(0, at[1] - 80)
+    return ("..." if i else "") + line[i:i + 160] + ("..." if len(line) > i + 160 else "")
 
 
 # ---------- expected reports ----------
@@ -424,40 +310,17 @@ def kb(n):
 
 # ---------- rules ----------
 
-# Words that change nothing about which item is meant. Any other word that is left makes it another item.
-AUXILIARY = frozenset("is are has have been was were the your in on at of until tarihinde".split())
-NOTICE = AUXILIARY | frozenset("will be to by full used usage free available warning critical alert notice reminder "
-                               "percent reached exceeded uyari kritik hatirlatma kullanildi dolu doldu asildi".split())
-
-
 class Info:
-    """A row for mail that is known to be harmless. The whole subject must fit, word by word: '#' stands for one
-    number, date or id, and '*' for any words. So a new word in a known subject is shown again."""
+    """A row for mail that is known to be harmless. The whole subject must fit, word by word, and '#' stands for one
+    number, date or id. So a new word in a known subject is shown again. No pattern: the whole sender."""
 
     def __init__(self, sender, text):
-        self.sender = Pattern(sender)
-        self.alts = [[w for piece in re.split(r"(\*)", fold(alt)) for w in (piece if piece == "*" else words(piece.strip()))]
-                     for alt in text.split("|")] if text.strip() else [["*"]]
-        self.wide = any("*" in alt for alt in self.alts)
-
-    @staticmethod
-    def _fits(alt, subject):
-        i = j = back = 0
-        star = -1
-        while j < len(subject):
-            if i < len(alt) and alt[i] == "*":
-                star, back, i = i, j, i + 1
-            elif i < len(alt) and (alt[i] == subject[j] or alt[i] == loosen(subject[j]) == "#"):
-                i, j = i + 1, j + 1
-            elif star >= 0:
-                back += 1
-                i, j = star + 1, back
-            else:
-                return False
-        return all(w == "*" for w in alt[i:])
+        self.sender, self.alts = Pattern(sender), [words(fold(alt).strip()) for alt in text.split("|")] if text.strip() else []
 
     def matches(self, sender, subject):
-        return self.sender.matches(sender) and any(self._fits(a, words(subject)) for a in self.alts)
+        w = words(subject)
+        return self.sender.matches(sender) and (not self.alts or any(
+            len(a) == len(w) and all(x == y or x == loosen(y) == "#" for x, y in zip(a, w)) for a in self.alts))
 
 
 class Rules:
@@ -471,11 +334,12 @@ class Rules:
         for n, r in enumerate(rows, 2):
             row = dict(zip(self.head, r))
             cls, text, sender = fold(row.get("class", "")).strip(), row.get("pattern", ""), row.get("sender", "")
-            groups = fold(row.get("group", "")).split() or ([cls] if cls in ("expiry", "quota") else [])
-            key = fold(row.get("key_until", ""))
-            wrong = ("unknown class" if cls not in ("ignore", "info", "alert", "recovery", "expiry", "quota")
+            groups, key = fold(row.get("group", "")).split(), fold(row.get("key_until", ""))
+            star = "*" in text
+            wrong = ("unknown class" if cls not in ("ignore", "info", "alert", "recovery", "notice")
                      else "pattern is empty" if not text.strip() and not sender.strip()
-                     else "ignore rows take phrases without '*'" if cls == "ignore" and ("*" in text or not text.strip())
+                     else "ignore rows take phrases without '*'" if cls == "ignore" and (star or not text.strip())
+                     else "an info row takes a whole subject without '*', or none for the whole sender" if cls == "info" and star
                      else "a recovery row needs the group it closes" if cls == "recovery" and not groups
                      else "an alert row takes one group" if cls == "alert" and len(groups) > 1
                      else "key_until is only for alert rows" if key and cls != "alert" else "")
@@ -488,15 +352,15 @@ class Rules:
             if cls == "ignore":
                 self.ignore.append((Pattern(sender), pat))
                 continue
-            self.rows.append((cls, tuple(groups), Pattern(sender), pat, key))
+            self.rows.append((cls, groups, Pattern(sender), pat, key))
             if cls == "recovery":
                 self.has_recovery.update(groups)
                 phrases[None].append(pat)
             if cls == "alert":      # "[*] run failed:" frames the item, only plain phrases tell the state
                 pat = Pattern.union([pat])
-                pat.alts = [a for a in pat.alts if len(a[0]) == 1]
+                pat.alts = [a for a in pat.alts if len(a[1]) == 1]
                 self.problems.append(pat)
-            for g in groups if cls != "quota" else ():       # 'disk' and 'mailbox' name the item
+            for g in groups:
                 phrases[g].append(pat)
         self.phrases = {g: Pattern.union(ps + [p for snd, p in self.ignore if not snd.alts]) for g, ps in phrases.items()}
         self.item = lru_cache(maxsize=200_000)(self._item)
@@ -509,36 +373,39 @@ class Rules:
             if snd.matches(sender):
                 s = pat.blank(s)
         hits = [r for r in self.rows if r[2].matches(sender) and r[3].matches(s)]
-        alarm = any(r[0] in ("alert", "expiry", "quota") for r in hits)
-        if any(row.matches(sender, subject) and not (row.wide and alarm) for row in self.info):
-            return "info", (), ""
-        return (hits[0][0], hits[0][1], hits[0][4]) if hits else (None, (), "")
+        alarm = any(r[0] in ("alert", "notice") for r in hits)
+        if any(row.matches(sender, subject) and (row.alts or not alarm) for row in self.info):
+            return "info", [], ""
+        return (hits[0][0], hits[0][1], hits[0][4]) if hits else (None, [], "")
 
-    def _item(self, folded, group, notice=False):
-        """What the message is about: its words without the phrases that only tell the state.
-        Whole phrases go, never single words of them, so the 'not' of 'not successful' stays and the
-        text differs from the item it seems to be about. Only a notice may lose its percentages and 'will be'."""
-        s = self.phrases.get(group, Pattern("")).blank(RE_PREFIX.sub("", folded))
-        left = words(RE_PCT.sub(" ", s) if notice else s)
-        run = RE_RUN.search(folded)
-        return " ".join(w.lstrip("#") for w in left if w != "#" and not (run and w[0] == "#")
-                        and w not in (NOTICE if notice else AUXILIARY))
+    def _item(self, folded, group):
+        """What the text is about: its words without the phrases that only tell the state. Whole phrases go, never single
+        words of them, so the 'not' of 'not successful' stays and the text differs from the item it seems to be about."""
+        return " ".join(bare(self.phrases.get(group, Pattern("")).blank(no_run_id(RE_PREFIX.sub("", folded)))))
+
+    def about(self, m, group):
+        """(item, text) that must be the same in a notice and in its recovery. A subject that names a machine, a word with
+        a digit or an inner dot, is enough. Otherwise the bodies must agree too, without state words, dates and times."""
+        item = self.item(m.folded, group)
+        if not m.text or any(w[0].isalpha() and re.search(r"[0-9.]", w) for w in item.split()):
+            return item, ""
+        return item, self.item(fold(m.text), group) if len(m.text) < MAX_TEXT else f"cut {id(m)}"
 
     def contradicts(self, folded):
         """'Job recovered, failed': a problem word is left, and the good word was not at one end ('Resolved: job failed')."""
         left = self.phrases[None].blank(folded)
         return left not in folded and any(p.alts and p.matches(left) for p in self.problems)
 
-    def good_and_nothing_else(self, folded, known):
-        """A good report says nothing beyond its known words and the good phrase: 'completed, 2 skipped' says more."""
-        return all(w == "#" or w in known or w in AUXILIARY for w in words(self.phrases[None].blank(folded)))
+    def says_nothing_else(self, folded, known):
+        """A report says nothing beyond its known words and a good phrase: 'completed, 2 skipped' says more."""
+        return all(w in known for w in bare(self.phrases[None].blank(no_run_id(folded))))
 
     def silence(self, form, m):
-        """The rules.csv line that makes this group of subjects known, or '' if no exact line is possible."""
+        """The rules.csv line that makes this group of subjects known, if an exact line is possible."""
         row = {"class": "info", "sender": re.sub(r"[|*]", "*", m.sender), "pattern": " ".join(form)}
-        if not (form and m.sender and "sender" in self.head
+        if not (form and "*" not in row["pattern"] and m.sender and "sender" in self.head
                 and Info(row["sender"], row["pattern"]).matches(fold(m.sender_text), m.folded)):
-            return ""
+            return "no exact line is possible for this subject"
         out = io.StringIO()
         csv.writer(out, delimiter=self.delimiter, lineterminator="").writerow([row.get(h, "") for h in self.head])
         return out.getvalue()
@@ -570,21 +437,17 @@ def load(messages, as_of, zone, tz_given, notes):
         received_n += m.note == "received"
         m.sender, m.folded = address(m.sender_text), fold(m.subject)
         used.append(m)
-    if naive_n:
-        notes.append(f"Dates without a time zone, read as {zone} as given with --tz: {naive_n}.")
-    if received_n:
-        notes.append(f"Broken Date headers, where the time of the last mail server was used: {received_n}.")
-    if not tz_given:
-        notes.append("No --tz given: schedules and times are in UTC.")
+    notes += [text for n, text in (
+        (naive_n, f"Dates without a time zone, read as {zone} as given with --tz: {naive_n}."),
+        (received_n, f"Broken Date headers, where the time of the last mail server was used: {received_n}."),
+        (not tz_given, "No --tz given: schedules and times are in UTC.")) if n]
     return sorted(used, key=lambda m: m.when), skipped, read
 
 
 def input_gaps(used, skipped, read, first, as_of, zone):
     """What is wrong with the export itself, so that silence proves nothing."""
-    out = []
     bad = sum(n for why, (n, _) in skipped.items() if why.startswith("unreadable"))
-    if bad:
-        out.append(f"{bad} messages could not be read")
+    out = [f"{bad} messages could not be read"] if bad else []
     if not used:
         return out + ["no usable message in the input" if read else "the input holds no messages"]
     if as_of - used[-1].when > STALE:
@@ -598,20 +461,14 @@ def input_gaps(used, skipped, read, first, as_of, zone):
 
 
 def add_group(groups, key, m, why):
-    """Messages with the same sender and subject shape are one line. 'form' keeps the words that never changed."""
+    """Messages with the same key are one line. 'form' keeps the words that never changed."""
     form = words(m.folded)
     g = groups.setdefault(key, {"count": 0, "first": m, "form": form})
     g["form"] = tuple(a if a == b else "#" for a, b in zip(g["form"], form))
     g["count"], g["last"], g["why"] = g["count"] + 1, m, why
 
 
-def closing(recoveries, item, hosts, after):
-    """Time of the first later recovery of the same item, or None. When the notice names a host, in the subject
-    or in the body, the recovery must name one of the same hosts."""
-    return next((t for t, other in recoveries.get(item, ()) if t > after and (not hosts or hosts & other)), None)
-
-
-def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, date_order, notes):
+def analyse(messages, expected, rules, as_of, days, notice_days, zone, tz_given, notes):
     """All results as one dictionary. Pure: no clock, no files."""
     used, skipped, read = load(messages, as_of, zone, tz_given, notes)
     begin = max(as_of - timedelta(days=days), used[0].when) if used else as_of
@@ -632,8 +489,6 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
                     arrivals[e].append(m)
                     reports_of[n].append(e)
     reports = [judge(e, arrivals[e], start(e), as_of, zone) for e in expected or []]
-    if replies:
-        notes.append(f"Replies, forwards and automatic answers, not counted as arrivals: {replies}.")
     if expected is None:
         unproven.append("no --expected list was given, so missing reports were not checked")
     for r in reports:
@@ -642,100 +497,69 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
         if r["size_unknown"]:
             unproven.append(f"{r['e'].name}: a minimum size is set but the input does not give it")
 
-    # 2. What each message says. Whatever is not understood goes to 'yourself', 'unstated' or 'unclear'.
-    alerts, expiries, quotas, recoveries = {}, {}, defaultdict(list), defaultdict(list)
-    yourself, unstated, unclear, good, alert_total = {}, {}, {}, [], 0
-
-    def not_understood(n, m, why):
-        e = next((e for e in reports_of[n] if e.arrival_is_enough), None)
-        if m.when >= begin:
-            add_group(unstated if e else yourself, (e.name if e else m.sender, subject_key(m.folded)), m, why)
-
+    # 2. What each message says. Whatever is not understood goes to 'yourself'.
+    alerts, recoveries, notices, yourself, good, known, accepted, old = {}, defaultdict(list), {}, {}, [], set(), Counter(), 0
     for n, m in enumerate(used):
         cls, groups, key_until = rules.classify(fold(m.sender_text), m.folded)
-        group, inside = groups[0] if groups else "", m.when >= begin
-        hosts, forwarded = names(m.folded + " " + fold(m.text or "")[:400]), bool(RE_FORWARD.match(m.folded))
-        if cls is None:
-            not_understood(n, m, "no rule knows this subject")
-        elif cls == "recovery":
-            usable = not forwarded and not rules.contradicts(m.folded)      # forwarded: sent when is not known
-            items = [(m.sender, g, item) for g in groups if usable and (item := rules.item(m.folded, g))]
-            for i in items:
-                recoveries[i].append((m.when, hosts))
-            good.append((n, m, items, hosts))
-        elif cls == "alert" and inside:
-            alert_total += 1
+        if cls == "notice":     # never interpreted: the same text is one line, any other text is another line
+            if m.when >= as_of - timedelta(days=notice_days):
+                cut = n if len(m.text or "") >= MAX_TEXT or len(m.subject) >= MAX_SUBJECT else None
+                add_group(notices, (m.sender, no_run_id(m.subject), no_run_id(m.text or ""), cut), m, quote(m))
+            else:
+                old += m.when >= begin
+        elif cls == "recovery":     # a forward or a reply was written at an unknown time after the event
+            usable = not RE_NOT_A_REPORT.match(m.folded) and not rules.contradicts(m.folded)
+            good.append((n, m, [(m.sender, g, *rules.about(m, g)) for g in groups if usable]))
+        elif cls == "alert" and m.when >= begin:
+            group = groups[0] if groups else ""
             head = m.subject.rpartition(key_until)[0] if key_until else ""
             a = alerts.setdefault((m.sender, group, head or subject_key(m.folded)),
-                                  {"count": 0, "first": m, "items": {}, "cut": bool(head)})
-            a["count"], a["last"] = a["count"] + 1, m
-            a["items"][rules.item(m.folded, group, True), hosts] = m.when
-        elif cls == "expiry":
-            local = m.when.astimezone(zone)
-            found, problems = expiries_in(m, local, date_order, forwarded)
-            item = (m.sender, group, rules.item(RE_REL.sub(" ", mark_dates(m.folded, date_order)[0]), group, True))
-            for d, note, who_ in found:
-                if inside or d >= as_of.astimezone(zone).date():
-                    # Another date is another item or a renewal nobody confirmed: both stay. One day off is rounding.
-                    same = ["expired"] if note == "reported as expired" else [d, d - DAY, d + DAY]
-                    for x in same:
-                        expiries.pop((item, who_, x), None)
-                    expiries[item, who_, same[0]] = (m, d, note)
-            if not found and problems == ["no date in the text"] and reports_of[n]:     # the report may just carry the word
-                not_understood(n, m, "an expiry word without a date")
-            elif problems and inside:
-                unclear[m.sender, m.folded] = (m, problems[0])
-        elif cls == "quota" and inside:
-            v, why = percent_in(m)
-            if v is not None:
-                quotas[(m.sender, group, rules.item(m.folded, group, True)), hosts].append((m.when, v, m))
-            elif not why and reports_of[n]:
-                not_understood(n, m, "a quota word without a percentage")
-            else:
-                unclear[m.sender, m.folded] = (m, why or "no percentage in the text")
+                                  {"count": 0, "first": m, "items": {}, "cut": head})
+            about = (m.sender, group, *rules.about(m, group))
+            a["count"], a["last"], a["items"][about] = a["count"] + 1, m, m.when
+            known.add(about)
+        elif cls is None:
+            good.append((n, m, None))
+    for n, m, items in good:
+        for i in items or ():
+            recoveries[i].append(m.when)
+        # A good word alone proves nothing. It counts for an item seen here, or when a listed report says nothing else.
+        plain = [e for e in reports_of[n] if rules.says_nothing_else(m.folded, e.words)]
+        if m.when < begin or known.intersection(items or ()) or items is not None and plain:
+            continue
+        enough = next((e.name for e in plain if e.arrival_is_enough), None)
+        if enough:
+            accepted[enough] += 1
+        else:
+            add_group(yourself, (m.sender, subject_key(m.folded)), m, "no rule knows this subject" if items is None
+                      else "a good word, but it closes nothing seen here or says more than that")
 
-    # A good word alone proves nothing. It counts when it is about an item seen here, or is all that a listed report says.
-    known = defaultdict(list)
-    for (sender, group, _), a in alerts.items():
-        for item, hosts in a["items"]:
-            known[sender, group, item].append(hosts)
-    for item, hosts, *_ in [*expiries, *quotas]:
-        known[item].append(hosts)
-    for n, m, items, hosts in good:
-        about_known = any(not h or h & hosts for i in items for h in known[i])
-        if not about_known and not any(rules.good_and_nothing_else(m.folded, e.words) for e in reports_of[n]):
-            not_understood(n, m, "a good word, but it closes nothing seen here or says more than that")
-
-    # 3. Which alerts are over, and what runs out
+    # 3. Which alerts are over
     problems = [settle(a, sender, group, recoveries, rules, as_of, zone) for (sender, group, _), a in alerts.items()]
     problems.sort(key=lambda a: (-a["count"], a["last"].subject))
-    running = running_out(expiries, quotas, recoveries, as_of, soon_days, zone)
-
-    def newest_first(groups):
-        return sorted(groups.values(), key=lambda g: g["last"].when, reverse=True)
-    unclear, to_read = list(unclear.values()), sum(g["count"] for g in yourself.values())
+    yourself, notices = (sorted(g.values(), key=lambda g: g["last"].when, reverse=True) for g in (yourself, notices))
+    to_read, quiet = sum(g["count"] for g in yourself), sum(a["state"] != "closed" and not a["recent"] for a in problems)
     unproven += [f"{what}: {n}" for what, n in (
         ("messages the tool does not understand, listed under READ YOURSELF", to_read),
-        ("notices without a clear value or wording", len(unclear)),
-        ("alert groups quiet for 3 days, but no recovery message", sum(a["state"] != "closed" and not a["recent"] for a in problems)))
-        if n]
-    later = sum(x["level"] == "later" for x in running)
-    if later:
-        notes.append(f"Clear dates and percentages that need nothing yet: {later}. They are in the CSV.")
-    action = (any(r["status"] in ("NEVER SEEN", "STOPPED", "MISSED") or r["small"]
-                  or any(as_of - deadline <= RECENT for _, deadline in r["missed"]) for r in reports)
-              or any(a["state"] != "closed" and a["recent"] for a in problems)
-              or any(x["level"] in ("act", "soon") for x in running))
-    return {"read": read, "used": len(used), "skipped": skipped, "begin": begin, "as_of": as_of, "zone": zone,
-            "newest": used[-1].when if used else None, "reports": reports, "problems": problems, "alert_total": alert_total,
-            "running": running, "unclear": unclear, "yourself": newest_first(yourself), "unstated": newest_first(unstated),
-            "to_read": to_read, "silence": rules.silence, "unproven": unproven, "notes": notes, "soon_days": soon_days,
-            "expected_given": expected is not None, "code": 1 if action else 2 if unproven else 0}
+        ("alert groups quiet for 3 days, but no recovery message", quiet)) if n]
+    notes += [f"{what}: {n}." for what, n in (
+        ("Replies, forwards and automatic answers, not counted as arrivals", replies),
+        (f"Expiry and quota notices older than {notice_days} days, no longer shown", old),
+        ("Accepted on arrival alone, the subject states no result", ", ".join(f"{k} ({v})" for k, v in accepted.items()))) if n]
+    action = (notices or any(r["status"] in ("NEVER SEEN", "STOPPED", "MISSED") or r["small"]
+                             or any(as_of - deadline <= RECENT for _, deadline in r["missed"]) for r in reports)
+              or any(a["state"] != "closed" and a["recent"] for a in problems))
+    code = 1 if action else 2 if unproven else 0
+    headline = "NOTHING NEW, EARLIER GAPS LISTED" if not code and any(r["missed"] for r in reports) else HEADLINE[code]
+    return {"read": read, "used": len(used), "skipped": skipped, "begin": begin, "as_of": as_of, "zone": zone, "code": code,
+            "newest": used[-1].when if used else None, "reports": reports, "problems": problems, "notices": notices,
+            "yourself": yourself, "to_read": to_read, "silence": rules.silence, "unproven": unproven, "notes": notes,
+            "notice_days": notice_days, "expected_given": expected is not None, "headline": headline}
 
 
 def settle(a, sender, group, recoveries, rules, as_of, zone):
     """Is this alert group over? Every item in it needs its own later recovery; same minute: the order is not known."""
-    closed = {(item, hosts): closing(recoveries, (sender, group, item), hosts, last) for (item, hosts), last in a["items"].items()}
+    closed = {i: next((t for t in recoveries.get(i, ()) if t > last), None) for i, last in a["items"].items()}
     times = [t for t in closed.values() if t]
     state, text = "open", "no recovery message seen"
     if group not in rules.has_recovery:
@@ -745,67 +569,22 @@ def settle(a, sender, group, recoveries, rules, as_of, zone):
     elif times:
         text = f"recovery message for {len(times)} of {len(closed)} items only"
     if state != "closed" and len(closed) > 1 and not a["cut"]:      # one line, several items: name them
-        by_item = {k: set(k[0].split()) | k[1] for k in closed}
-        left = sorted(set().union(*(w for k, w in by_item.items() if not closed[k])) - set.intersection(*by_item.values()))
-        if left:
-            text += "; open for: " + ", ".join(left[:4]) + (f" and {len(left) - 4} more" if len(left) > 4 else "")
+        by_item = {i: set(i[2].split()) | {w for w in i[3].split() if re.search("[0-9]", w)} for i in closed}
+        left = sorted(set().union(*(w for i, w in by_item.items() if not closed[i])) - set.intersection(*by_item.values()))
+        text += ("; open for: " + ", ".join(left[:4]) + (f" and {len(left) - 4} more" if len(left) > 4 else "") if left
+                 else f"; the mail texts differ: {len(closed)} versions")
     return a | {"sender": sender, "state": state, "text": text, "recent": as_of - a["last"].when <= RECENT}
-
-
-def running_out(expiries, quotas, recoveries, as_of, soon_days, zone):
-    """Expiry dates and usage, the most urgent first. 'later' and 'closed' need nothing today."""
-    def add(kind, m, first, count, order, done, act, soon, detail, due):
-        level = "closed" if done else "act" if act else "soon" if soon else "later"
-        out.append({"kind": kind, "m": m, "first": first, "count": count, "order": order, "level": level, "detail": detail, "due": due})
-    out, today = [], as_of.astimezone(zone).date()
-    many = Counter((item, hosts) for item, hosts, x in expiries if x != "expired")
-    for (item, hosts, x), (m, d, note) in expiries.items():
-        left = (d - today).days
-        # With several open dates for one item text, it is not known which one ended.
-        done = closing(recoveries, item, hosts, m.when) if x == "expired" or many[item, hosts] == 1 else None
-        detail = (f"renewal message {local_time(done, zone)}" if done
-                  else f"reported as expired on {d}, no renewal message seen" if x == "expired"
-                  else f"date passed {-left} days ago ({d}), no renewal message seen" if left < 0
-                  else f"runs out {d}, {left} days left" + (f" ({note})" if note else ""))
-        add("EXPIRY", m, m, 1, left, done, left <= ACT_DAYS, left <= soon_days, detail, str(d))
-    for (item, hosts), points in quotas.items():
-        when, v, m = points[-1]
-        done = closing(recoveries, item, hosts, when)
-        detail, due = f"{v:g} percent used", ""
-        if done:
-            detail += f", recovery message {local_time(done, zone)}"
-        elif v < 100:
-            full, why = estimate_full(points)
-            due = str(full.astimezone(zone).date()) if full else ""
-            detail += (f", estimate: 100 percent about {due} (from {why} points)" if full else f", no estimate: {why}")
-            detail += ", that date has passed" if full and full < as_of else ""
-        add("QUOTA", m, points[0][2], len(points), 100 - v, done, v >= QUOTA_ACT, v >= QUOTA_SOON, detail, due)
-    return sorted(out, key=lambda x: (x["order"], x["m"].subject))
-
-
-def estimate_full(points):
-    """(time of 100 percent, number of points) from the current rise, or (None, reason)."""
-    run = [points[0]]
-    for p in points[1:]:
-        run = [p] if p[1] < run[-1][1] else run + [p]       # space was freed: start again
-    if len(run) < 2 or run[-1][0] == run[0][0]:
-        return None, "only one point"
-    rise = run[-1][1] - run[0][1]
-    if rise <= 0:
-        return None, "not rising"
-    seconds = (run[-1][0] - run[0][0]).total_seconds() * (100 - run[-1][1]) / rise
-    if seconds > 3650 * 86400:
-        return None, "more than ten years at this rate"
-    return run[-1][0] + timedelta(seconds=seconds), len(run)
 
 
 # ---------- output ----------
 
 HEADLINE = {0: "NOTHING NEEDS ATTENTION", 1: "ACTION NEEDED", 2: "NOT PROVEN"}
-COLUMNS = ["section", "status", "item", "owner", "sender", "count", "first", "last", "due", "detail", "rule"]
-ADVICE = ["The lines are suggestions. Read the mail first. If it is harmless, add its line to rules.csv: the group then stays",
-          "quiet while the wording is the same. '#' stands for any number, date or id: do not use it when the number is the news.",
-          "A report you wait for belongs in expected.csv instead."]
+COLUMNS = ["section", "status", "item", "owner", "sender", "count", "first", "last", "detail", "text", "line"]
+NOTICE_ADVICE = ["Not interpreted: open the mail and decide. The line silences this subject from this sender. A subject without",
+                 "a number then stays silent whatever its text says."]
+READ_ADVICE = ["The lines are suggestions. Read the mail first. If it is harmless, add its line to rules.csv: the group then stays",
+               "quiet while the wording is the same. '#' stands for any number, date or id: do not use it when the number is the news.",
+               "A report you wait for belongs in expected.csv instead."]
 
 
 def local_time(t, zone):
@@ -816,21 +595,6 @@ def who(sender):
     """Sender without a full address, so a pasted line holds no mailbox."""
     a, _, dom = sender.partition("@")
     return clean(f"{a} ({dom})" if dom else a, 60)
-
-
-def head_lines(R):
-    z = R["zone"]
-    skipped = sum(n for n, _ in R["skipped"].values())
-    why = " (" + ", ".join(f"{n} {w}" for w, (n, _) in sorted(R["skipped"].items())) + ")" if skipped else ""
-    out = [f"Period {local_time(R['begin'], z)} to {local_time(R['as_of'], z)} ({z}), newest message "
-           + (local_time(R["newest"], z) if R["newest"] else "none"),
-           f"Messages: {R['read']} read, {R['used']} used, {skipped} skipped{why}, {R['to_read']} to read yourself"]
-    if R["reports"]:
-        due, lost = sum(r["judged"] for r in R["reports"]), sum(len(r["missed"]) for r in R["reports"])
-        out.append(f"Expected reports: {due - lost} of {due} arrived, {lost} missed")
-    if R["alert_total"]:
-        out.append(f"Alerts: {R['alert_total']} messages in {len(R['problems'])} groups")
-    return out
 
 
 def report_detail(r, zone):
@@ -846,86 +610,67 @@ def report_detail(r, zone):
 
 
 def sections(R):
-    """The blocks in reading order: [title, text if empty, rows]. A row is a dictionary with the keys of COLUMNS."""
+    """The blocks in reading order: (title, text if empty, rows, rows on the screen, advice), and the rows only for the CSV."""
     z = R["zone"]
 
     def row(status, item, detail, last=None, first=None, count=1, **more):
         return {"status": status, "item": item, "detail": detail, "count": count, "sender": last.sender if last else "",
-                "first": local_time((first or last).when, z) if last else "", "last": local_time(last.when, z) if last else ""} | more
+                "last": local_time(last.when, z) if last else "", "first": local_time((first or last).when, z) if last else ""} | more
 
-    def group(g, item, detail, **more):
+    def group(g, detail, **more):
         span = local_time(g["first"].when, z) + (f" to {local_time(g['last'].when, z)}" if g["count"] > 1 else "")
-        return row(f"{g['count']}x", item, f"{span}; {detail}", g["last"], g["first"], g["count"], **more)
+        return row(f"{g['count']}x", g["last"].subject, "; ".join(x for x in (span, detail, f"from {who(g['last'].sender)}") if x),
+                   g["last"], g["first"], g["count"], **more)
 
     def alerts(wanted):
-        return [group(a, a["last"].subject, f"{a['text']}; from {who(a['sender'])}") for a in R["problems"] if wanted(a)]
-
-    def running(level):
-        return [row(x["kind"], x["m"].subject, x["detail"], x["m"], x["first"], x["count"], due=x["due"])
-                for x in R["running"] if x["level"] == level]
+        return [group(a, a["text"]) for a in R["problems"] if wanted(a)]
     rank = ["NEVER SEEN", "STOPPED", "MISSED", "NOT PROVEN", "GAP", "OK"]
-    reports = [row(r["status"], f"{r['e'].name} ({r['e'].schedule})", report_detail(r, z), r["last"], count=r["count"], first=None,
-                   owner=r["e"].owner, due=" ".join(str(d) for d, _ in r["missed"]))
-               for r in sorted(R["reports"], key=lambda r: rank.index(r["status"]))]
+    reports = [row(r["status"], f"{r['e'].name} ({r['e'].schedule})", report_detail(r, z), r["last"], count=r["count"],
+                   owner=r["e"].owner) for r in sorted(R["reports"], key=lambda r: rank.index(r["status"]))]
     fine = [r for r in reports if r["status"] == "OK"]
     small = [row("SMALL", r["e"].name, f"arrival {local_time(r['small_at'], z)}: {r['small']}; owner {r['e'].owner}", r["last"],
                  owner=r["e"].owner) for r in R["reports"] if r["small"]]
-    soon = running("soon") + [row("UNCLEAR", m.subject, f"{why}; mailed {local_time(m.when, z)}", m) for m, why in R["unclear"]]
-    read = [group(g, g["last"].subject, f"{g['why']}; from {who(g['last'].sender)}", rule=R["silence"](g["form"], g["last"]) or
-                  "no exact line is possible for this subject") for g in R["yourself"]]
-    out = [["MISSING", f"nothing missing, {len(fine)} of {len(reports)} report series complete" if R["expected_given"]
-            else "not checked: no --expected list", [r for r in reports if r["status"] != "OK"]],
-           ["ACT TODAY", "nothing", running("act") + small + alerts(lambda a: a["state"] != "closed" and a["recent"])],
-           ["READ YOURSELF (not understood, so not judged; newest first)", "nothing", read],
-           [f"RUNS OUT SOON ({R['soon_days']} days)", "nothing stated in the messages", soon],
-           ["STILL OPEN, QUIET (no message for 3 days, no recovery seen)", "nothing",
-            alerts(lambda a: a["state"] != "closed" and not a["recent"])],
-           ["REPEATED NOISE (recovery mailed)", "nothing", alerts(lambda a: a["state"] == "closed")]]
-    if R["unstated"]:
-        out.append(["ARRIVED, STATE NOT STATED (accepted in the expected list)", "",
-                    [group(g, g["last"].subject, f"from {who(g['last'].sender)}") for g in R["unstated"]]])
-    # Only for the CSV: nothing here needs a reader today.
-    rest = fine + running("later") + running("closed") + [
-        row("skipped", why, f"first: {where}", count=n) for why, (n, where) in sorted(R["skipped"].items())]
-    return out, rest
+    notices = [group(g, "", text=g["why"], line=R["silence"](g["form"], g["last"])) for g in R["notices"]]
+    read = [group(g, g["why"], line=R["silence"](g["form"], g["last"])) for g in R["yourself"]]
+    every = 10 ** 9
+    return [("MISSING", f"nothing missing, {len(fine)} of {len(reports)} report series complete" if R["expected_given"]
+             else "not checked: no --expected list", [r for r in reports if r["status"] != "OK"], every, []),
+            ("ACT TODAY", "nothing", small + alerts(lambda a: a["state"] != "closed" and a["recent"]), 6, []),
+            (f"RUNS OUT OR FILLS UP (read the text; notices of the last {R['notice_days']} days, newest first)",
+             "no such notice", notices, every, NOTICE_ADVICE),
+            ("READ YOURSELF (not understood, so not judged; newest first)", "nothing", read, 15, READ_ADVICE),
+            ("STILL OPEN, QUIET (no message for 3 days, no recovery seen)", "",
+             alerts(lambda a: a["state"] != "closed" and not a["recent"]), 6, []),
+            ("REPEATED NOISE (recovery mailed)", "", alerts(lambda a: a["state"] == "closed"), 6, [])
+            ], fine + [row("skipped", why, f"first: {where}", count=n) for why, (n, where) in sorted(R["skipped"].items())]
 
 
-def as_text(R):
-    out = ["DAILY CHECK: " + HEADLINE[R["code"]]] + head_lines(R)
-    for title, none, rows in sections(R)[0]:
+def as_text(R, full=False):
+    z, skipped = R["zone"], sum(n for n, _ in R["skipped"].values())
+    why = " (" + ", ".join(f"{n} {w}" for w, (n, _) in sorted(R["skipped"].items())) + ")" if skipped else ""
+    out = ["DAILY CHECK: " + R["headline"],
+           f"Period {local_time(R['begin'], z)} to {local_time(R['as_of'], z)} ({z}), newest message "
+           + (local_time(R["newest"], z) if R["newest"] else "none"),
+           f"Messages: {R['read']} read, {R['used']} used, {skipped} skipped{why}, {R['to_read']} to read yourself"]
+    if R["reports"]:
+        due, lost = sum(r["judged"] for r in R["reports"]), sum(len(r["missed"]) for r in R["reports"])
+        out.append(f"Expected reports: {due - lost} of {due} arrived, {lost} missed")
+    if R["problems"]:
+        out.append(f"Alerts: {sum(a['count'] for a in R['problems'])} messages in {len(R['problems'])} groups")
+    for title, none, rows, limit, advice in sections(R)[0]:
+        if not rows and not none:
+            continue
         out += ["", title] + ([] if rows else ["  " + none])
-        shown = rows[:len(rows) if title == "MISSING" else 15 if title.startswith("READ") else 6]
-        for r in shown:
-            item = r["item"] if len(r["item"]) <= 88 else r["item"][:85] + "..."
-            out += [f"  {r['status']:<10} {item}", f"  {'':<10} {r['detail']}"]
-            if title.startswith("READ"):
-                out.append(f"  {'':<10} line: {r['rule']}")
-        if len(rows) > len(shown):
-            out.append(f"  and {len(rows) - len(shown)} more: use --markdown or --csv for all")
-        if rows and title.startswith("READ"):
-            out += ["  " + x for x in ADVICE]
+        limit = len(rows) if full else limit
+        for r in rows[:limit]:
+            short = len(r["item"]) > 88 and not full and "text" not in r        # a notice is never cut: the end may be the news
+            out += [f"  {r['status']:<10} {r['item'][:85] + '...' if short else r['item']}", f"  {'':<10} {r['detail']}"]
+            out += [f"  {'':<10} {k}: {r[k]}" for k in ("text", "line") if r.get(k)]
+        if len(rows) > limit:
+            out.append(f"  and {len(rows) - limit} more: use --markdown or --csv for all")
+        out += ["  " + x for x in advice if rows]
     for title, lines in (("NOT PROVEN", R["unproven"]), ("NOTES", R["notes"])):
-        if lines:
-            out += ["", title] + ["  " + x for x in lines]
-    return "\n".join(out)
-
-
-def md(s):
-    return re.sub(r"([\\`*_\[\]<>|#])", r"\\\1", s).replace("@", " at ")
-
-
-def as_markdown(R):
-    out = [f"# Daily check: {HEADLINE[R['code']].lower()}", ""] + [md(x) + "  " for x in head_lines(R)]
-    out += ["", "Internal: holds message subjects and sender addresses.", ""]
-    for title, none, rows in sections(R)[0]:
-        out += [f"## {title.capitalize()}", ""]
-        out += ["| Status | Item | Detail |", "|---|---|---|"] if rows else [md(none)]
-        out += ["| " + " | ".join(md(r[c]) for c in ("status", "item", "detail")) + " |" for r in rows] + [""]
-        if rows and title.startswith("READ"):
-            out += [*ADVICE, "", "```text"] + [r["rule"] for r in rows] + ["```", ""]
-    for title, lines in (("Not proven", R["unproven"]), ("Notes", R["notes"])):
-        if lines:
-            out += [f"## {title}", ""] + ["- " + md(x) for x in lines] + [""]
+        out += ["", title] + ["  " + x for x in lines] if lines else []
     return "\n".join(out)
 
 
@@ -937,9 +682,8 @@ def write_csv(R, path):
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(COLUMNS)
-        for title, _, rows in blocks + [["NOTHING TO DO", "", rest]]:
-            for r in rows:
-                w.writerow([cell({"section": title.partition(" (")[0].lower(), **r}.get(c, "")) for c in COLUMNS])
+        for title, _, rows, *_ in blocks + [("NOTHING TO DO", "", rest)]:
+            w.writerows([cell({"section": title.partition(" (")[0].lower(), **r}.get(c, "")) for c in COLUMNS] for r in rows)
 
 
 class Parser(argparse.ArgumentParser):
@@ -949,15 +693,15 @@ class Parser(argparse.ArgumentParser):
 
 
 def build_parser():
-    p = Parser(description="Morning check of mailed reports: what did not arrive, what is wrong, what runs out.")
+    p = Parser(description="Morning check of mailed reports: what did not arrive, what is wrong, what a person must read.")
     p.add_argument("input", help="mbox file, folder of .eml files, or CSV")
     p.add_argument("--expected", help="CSV list of reports that must arrive")
     p.add_argument("--rules", help="classification rules (default: rules.csv of the kit)")
     p.add_argument("--as-of", help="check time, for example 2026-03-10T08:00 (default: now)")
     p.add_argument("--days", type=int, default=35, help="days to look back (default 35)")
-    p.add_argument("--soon-days", type=int, default=30, help="expiry warning window in days (default 30)")
+    p.add_argument("--notice-days", type=int, default=14, help="days an expiry or quota notice stays listed (default 14)")
     p.add_argument("--tz", help="time zone of schedules and of dates without a zone, for example Europe/Istanbul or +03:00")
-    p.add_argument("--date-order", choices=["dmy", "mdy"], help="order of dates such as 05/04/2026, when you know it")
+    p.add_argument("--date-order", choices=["dmy", "mdy"], help="order of dates such as 05/04/2026 in the date column of a CSV")
     p.add_argument("--map", action="append", default=[], metavar="FIELD=COLUMN", help="CSV column for date, from, subject, size, "
                    "attachment_size, snippet or id")
     p.add_argument("--encoding", help="encoding of the message CSV, for example cp1254 (default UTF-8 or UTF-16)")
@@ -971,8 +715,8 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
-        if not 1 <= args.days <= 3660 or not 0 <= args.soon_days <= 3660:
-            raise InputError("--days must be 1 to 3660 and --soon-days 0 to 3660")
+        if not 1 <= args.days <= 3660 or not 1 <= args.notice_days <= 3660:
+            raise InputError("--days and --notice-days must be 1 to 3660")
         zone, notes, as_of = zone_of(args.tz), [], datetime.now(UTC)
         if args.as_of:
             as_of = iso_date(args.as_of)
@@ -985,10 +729,10 @@ def main(argv=None):
         if inputs & set(outputs) or len(set(outputs)) != len(outputs):
             raise InputError("an output file has the same path as an input or the other output")
         rules, expected = Rules(rules_path), read_expected(args.expected) if args.expected else None
-        R = analyse(read_input(args, notes), expected, rules, as_of, args.days, args.soon_days, zone, args.tz is not None,
-                    args.date_order, notes)
-        if args.markdown:
-            Path(args.markdown).write_text(as_markdown(R), encoding="utf-8")
+        R = analyse(read_input(args, notes), expected, rules, as_of, args.days, args.notice_days, zone, args.tz is not None, notes)
+        if args.markdown:       # one block of plain text, so nothing in a subject is read as Markdown
+            text = f"Internal: holds mail subjects and sender addresses.\n\n```text\n{as_text(R, True)}\n```\n"
+            Path(args.markdown).write_text(text, encoding="utf-8")
         if args.csv:
             write_csv(R, args.csv)
     except (InputError, OSError) as e:

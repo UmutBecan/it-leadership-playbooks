@@ -1,6 +1,7 @@
 import contextlib
 import csv
 import io
+import re
 import sys
 import tempfile
 import time as clock
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "kits" / "daily-operations-check"
 sys.path.insert(0, str(KIT / "tools"))
 import daily_check as d
+import read_mail
 
 RULES = d.Rules(KIT / "rules.csv")
 TZ = timezone(timedelta(hours=3))
@@ -26,7 +28,7 @@ def at(text, zone=TZ):
 
 def msg(when, subject, sender="Monitor <monitor@example.com>", size=5000, **kw):
     when = at(when) if isinstance(when, str) else when
-    return d.Msg(when=when.astimezone(timezone.utc), sender_text=sender, subject=subject, size=size,
+    return read_mail.Msg(when=when.astimezone(timezone.utc), sender_text=sender, subject=subject, size=size,
                  text=kw.pop("text", ""), mid=kw.pop("mid", ""), where="test", **kw)
 
 
@@ -37,9 +39,9 @@ def exp(schedule="daily", day="", time="", grace="0", name="Report", subject="re
     return d.Expected(row, 2)
 
 
-def run(messages, expected=(), as_of="2026-03-10T08:00", days=35, zone=TZ, order=None, rules=RULES):
+def run(messages, expected=(), as_of="2026-03-10T08:00", days=35, zone=TZ, notice_days=14, rules=RULES):
     now = at(as_of, zone) if isinstance(as_of, str) else as_of
-    return d.analyse(iter(messages), list(expected) or None, rules, now.astimezone(timezone.utc), days, 30, zone, True, order, [])
+    return d.analyse(iter(messages), list(expected) or None, rules, now.astimezone(timezone.utc), days, notice_days, zone, True, [])
 
 
 def has_zones():
@@ -87,6 +89,8 @@ class Missing(unittest.TestCase):
         self.assertEqual([x[0] for x in r["reports"][0]["missed"]], [date(2026, 2, 13)])
         self.assertEqual(r["code"], 0)      # an old, single gap is listed but asks for nothing today
         self.assertIn("2026-02-13", d.as_text(r))
+        self.assertTrue(d.as_text(r).startswith("DAILY CHECK: NOTHING NEW, EARLIER GAPS LISTED"))
+        self.assertTrue(d.as_text(run(full, [e])).startswith("DAILY CHECK: NOTHING NEEDS ATTENTION"))
         self.assertEqual(run(full[:-2] + full[-1:], [e])["code"], 1)
         r = run(full[:-1] + [msg("2026-03-10T07:50", "other")], [e])
         self.assertEqual((r["reports"][0]["status"], r["code"]), ("MISSED", 1))
@@ -240,77 +244,7 @@ class Alerts(unittest.TestCase):
         self.assertEqual((r["to_read"], r["code"]), (2, 2))
         self.assertIn("2 to read yourself", d.as_text(r))
         self.assertIn("READ YOURSELF", d.as_text(r))
-        self.assertIn("Lunch menu", d.as_markdown(r))
-
-
-class RunsOut(unittest.TestCase):
-    SENT = at("2026-03-01T09:00")
-
-    def expiry(self, text, order=None):
-        return d.stated_expiry(d.fold(text), self.SENT, order)
-
-    def test_clear_dates(self):
-        for text in ("expires on 2026-04-05", "expires 5 April 2026", "expires April 5, 2026", "expires Apr 5th 2026",
-                     "süresi 5 Nisan 2026 tarihinde doluyor", "expires 2026/04/05", "expires in 35 days",
-                     "süresi 35 gün sonra dolacak", "expires in 35 days (2026-04-05)"):
-            self.assertEqual(self.expiry(text)[0], date(2026, 4, 5), text)
-        self.assertEqual(self.expiry("expires 25.04.2026")[0], date(2026, 4, 25))
-        self.assertEqual(self.expiry("expires 04/25/2026")[0], date(2026, 4, 25))
-        self.assertEqual(self.expiry("expires 05/04/2026", "dmy")[0], date(2026, 4, 5))
-        self.assertEqual(self.expiry("expires tomorrow")[0], date(2026, 3, 2))
-        self.assertEqual(self.expiry("expires within 7 days")[1], "at the latest")
-
-    def test_unclear_dates_are_refused(self):
-        for text in ("expires 05/04/2026", "expires 05.04.2026", "expires 25.04.26", "expires 5 April", "expires 2026-02-30",
-                     "notice 2026-03-01: expires 2026-04-05", "expires in 5 days (2026-04-05)", "expires 31.02.2026"):
-            got = self.expiry(text)
-            self.assertIsNone(got[0], text)
-            self.assertTrue(got[2], text)
-        r = run([msg("2026-03-09T10:00", "Licence expires 05/04/2026"), msg("2026-03-10T07:00", "x")])
-        self.assertEqual((len(r["unclear"]), r["code"]), (1, 2))
-        self.assertIn("ambiguous", d.as_text(r))
-
-    def test_latest_notice_and_renewal(self):
-        a = msg("2026-02-10T09:00", "Certificate for www.example.com expires in 30 days")
-        b = msg("2026-03-05T09:00", "Certificate for www.example.com expires in 7 days")
-        r = run([a, b])
-        self.assertEqual([(x["due"], x["level"]) for x in r["running"]], [("2026-03-12", "act")])
-        r = run([a, b, msg("2026-03-06T09:00", "Renewed: certificate for www.example.com")])
-        self.assertEqual(r["running"][0]["level"], "closed")
-        r = run([a, b, msg("2026-03-06T09:00", "Renewed: certificate for mail.example.com")])
-        self.assertEqual(r["running"][0]["level"], "act")
-
-    def test_date_from_the_body(self):
-        r = run([msg("2026-03-09T10:00", "Your licence is about to expire", text="Hello. Your licence expires on 2026-04-01. Sent 2026-03-09.")])
-        self.assertEqual(r["running"][0]["due"], "2026-04-01")
-
-    def test_expired(self):
-        r = run([msg("2026-03-09T10:00", "SSL certificate expired")])
-        self.assertEqual((r["running"][0]["level"], r["code"]), ("act", 1))
-
-    def test_quota_estimate(self):
-        steps = [("2026-02-10T07:00", 70), ("2026-02-20T07:00", 80), ("2026-03-02T07:00", 90)]
-        r = run([msg(t, f"Warning: mailbox quota at {p}%") for t, p in steps])
-        x = r["running"][0]
-        self.assertEqual((x["due"], x["count"], x["level"]), ("2026-03-12", 3, "act"))
-        self.assertIn("estimate", x["detail"])
-        one = run([msg("2026-03-09T07:00", "Mailbox quota at 80%")])["running"][0]
-        self.assertEqual((one["due"], one["level"]), ("", "soon"))
-        self.assertIn("only one point", one["detail"])
-        flat = run([msg("2026-03-01T07:00", "Mailbox quota at 80%"), msg("2026-03-09T07:00", "Mailbox quota at 80%")])
-        self.assertIn("not rising", flat["running"][0]["detail"])
-        freed = [(at("2026-03-01T00:00"), 90.0, None), (at("2026-03-05T00:00"), 70.0, None)]
-        self.assertEqual(d.estimate_full(freed), (None, "only one point"))
-
-    def test_percentages(self):
-        p = lambda s: d.stated_percent(d.fold(s))
-        self.assertEqual(p("quota 91,5 % used")[0], 91.5)
-        self.assertEqual(p("disk space 10% free")[0], 90)
-        self.assertEqual(p("kota yüzde 90 doldu")[0], 90)
-        self.assertEqual(p("Quota exceeded")[0], 100)
-        self.assertEqual(p("Kota aşıldı")[0], 100)
-        self.assertIsNone(p("quota passed 80%, now 90%")[0])
-        self.assertEqual(p("quota report"), (None, None))
+        self.assertIn("Lunch menu", d.as_text(r, full=True))
 
 
 class Reading(TempCase):
@@ -321,29 +255,29 @@ class Reading(TempCase):
         raw = "Yedekleme başarısız: şube sunucusu İzmir ğüö"
         m = EmailMessage()
         m["From"], m["Date"], m["Subject"] = "a@example.com", "Mon, 09 Mar 2026 06:00:00 +0300", raw + " " + "ş" * 60
-        got = d.parse_eml(m.as_bytes(), "x")
+        got = read_mail.parse_eml(m.as_bytes(), "x")
         self.assertEqual(got.subject, raw + " " + "ş" * 60)
         # one letter cut in half between two encoded words, and folded over two lines
-        got = d.parse_eml(self.eml("From: a@example.com", "Date: Mon, 09 Mar 2026 06:00:00 +0300",
+        got = read_mail.parse_eml(self.eml("From: a@example.com", "Date: Mon, 09 Mar 2026 06:00:00 +0300",
                                    "Subject: =?utf-8?B?YmHF?=\r\n =?utf-8?B?n2FyxLFz?=", ""), "x")
         self.assertEqual(got.subject, "başarıs")
-        got = d.parse_eml(self.eml("From: a@example.com", "Subject: =?iso-8859-9?Q?Kota_a=FE=FDld=FD?="), "x")
+        got = read_mail.parse_eml(self.eml("From: a@example.com", "Subject: =?iso-8859-9?Q?Kota_a=FE=FDld=FD?="), "x")
         self.assertEqual(got.subject, "Kota aşıldı")
-        got = d.parse_eml(self.eml("From: a@example.com", "Subject: Backup of\r\n server\r\n\tfailed"), "x")
+        got = read_mail.parse_eml(self.eml("From: a@example.com", "Subject: Backup of\r\n server\r\n\tfailed"), "x")
         self.assertEqual(got.subject, "Backup of server failed")
-        got = d.parse_eml(self.eml("From: a@example.com", "Subject: ham başlık"), "x")
+        got = read_mail.parse_eml(self.eml("From: a@example.com", "Subject: ham başlık"), "x")
         self.assertEqual(got.subject, "ham başlık")
         for bad in ("=?utf-8?B?abc?=", "=?nosuch?Q?abc?=", "=?utf-8?B?****?="):
-            self.assertIsNone(d.parse_eml(self.eml("From: a@example.com", "Subject: " + bad), "x").problem)
+            self.assertIsNone(read_mail.parse_eml(self.eml("From: a@example.com", "Subject: " + bad), "x").problem)
 
     def test_header_dates(self):
         for raw in ("Mon, 09 Mar 2026 06:00:00 +0300", "Mon, 09 Mar 2026 03:00:00 GMT", "9 Mar 2026 03:00:00 -0000",
                     "Mon, 09 Mar 2026 06:00:00 +0300 (TRT)"):
-            self.assertEqual(d.header_date(raw)[0], at("2026-03-09T06:00"), raw)
-        self.assertEqual(d.header_date("Mon, 09 Mar 2026 06:00:00"), (None, datetime(2026, 3, 9, 6)))
+            self.assertEqual(read_mail.header_date(raw)[0], at("2026-03-09T06:00"), raw)
+        self.assertEqual(read_mail.header_date("Mon, 09 Mar 2026 06:00:00"), (None, datetime(2026, 3, 9, 6)))
         for raw in ("Mon, 09 Mar 2026 06:00:00 CEST", "yesterday", "", None, "Mon, 99 Foo 2026 99:99:99 +0300",
                     "Mon, 09 Mar 2026 06:00:00 +9999", "9" * 5000):
-            self.assertEqual(d.header_date(raw), (None, None), raw)
+            self.assertEqual(read_mail.header_date(raw), (None, None), raw)
 
     def test_broken_date_uses_last_server_or_is_counted(self):
         self.write("a.eml", self.eml("Received: from x by y; Mon, 09 Mar 2026 06:00:00 +0300", "From: a@example.com", "Date: soon", "Subject: s"))
@@ -377,12 +311,19 @@ class Reading(TempCase):
         self.assertEqual(code, 1)
         self.assertEqual(cli(self.write("bad.mbox", "hello\n"))[0], 3)
 
+    def test_body_keeps_its_lines(self):
+        page = "<style>p{x:1}</style><p>Hello\nAnn 1</p><p>Ends <b>2026-04-01</b>\nat noon</p>Bye<br>5"
+        got = read_mail.parse_eml(self.eml("From: a@example.com", "Subject: s", "Content-Type: text/html", body=page), "x")
+        self.assertEqual(got.text, "Hello Ann 1\nEnds 2026-04-01 at noon\nBye\n5")
+        got = read_mail.parse_eml(self.eml("From: a@example.com", "Subject: s", body="one\r\n\r\n  two \x1b[31m 2\r\n"), "x")
+        self.assertEqual(got.text, "one\ntwo [31m 2")
+
     def test_attachment_size(self):
         m = EmailMessage()
         m["From"], m["Date"], m["Subject"] = "a@example.com", "Mon, 09 Mar 2026 06:00:00 +0300", "report"
         m.set_content("see file")
         m.add_attachment(b"x" * 5000, maintype="application", subtype="zip", filename="r.zip")
-        self.assertEqual(d.parse_eml(m.as_bytes(), "x").att, 5000)
+        self.assertEqual(read_mail.parse_eml(m.as_bytes(), "x").att, 5000)
 
     def test_duplicates_in_csv(self):
         row = "2026-03-09T06:00+03:00,a@example.com,x failed,10\n"
@@ -433,7 +374,7 @@ class Reading(TempCase):
         self.assertIn("başarısız", cli(self.write("u.csv", text.encode("utf-16")), "--as-of", "2026-03-10T05:00")[1])
 
     def test_sizes(self):
-        self.assertEqual([d.parse_size(x) for x in ("10", "2 KB", "1,5 MB", "1,234", "", "big")], [10, 2048, 1572864, None, None, None])
+        self.assertEqual([read_mail.parse_size(x) for x in ("10", "2 KB", "1,5 MB", "1,234", "", "big")], [10, 2048, 1572864, None, None, None])
 
 
 class Output(TempCase):
@@ -450,7 +391,10 @@ class Output(TempCase):
         for text in (out, md_out.read_text(encoding="utf-8")):
             self.assertNotIn("\x1b", text)
             self.assertNotIn("\u202e", text)
-        self.assertIn(r"\|", md_out.read_text(encoding="utf-8"))
+        p = self.write("f.csv", "date,from,subject\n2026-03-09T06:00Z,a@example.com,```\n2026-03-09T07:00Z,a@example.com,``` failed\n")
+        cli(p, "--as-of", "2026-03-10T05:00", "--markdown", md_out)       # a subject cannot end the text block
+        fences = [x for x in md_out.read_text(encoding="utf-8").splitlines() if re.match(r" {0,3}```", x)]
+        self.assertEqual(fences, ["```text", "```"])
 
     def test_output_never_overwrites_an_input(self):
         p = self.write("m.csv", "date,from,subject\n2026-03-09T06:00Z,a@example.com,x\n")
@@ -461,7 +405,7 @@ class Output(TempCase):
 
     def test_usage_errors_exit_3(self):
         p = self.write("m.csv", "date,from,subject\n2026-03-09T06:00Z,a@example.com,x\n")
-        for a in ((), ("nofile",), (p, "--days", "x"), (p, "--days", "0"), (p, "--as-of", "2026-03-10"), (p, "--tz", "Mars/Base"),
+        for a in ((), ("nofile",), (p, "--days", "x"), (p, "--days", "0"), (p, "--notice-days", "0"), (p, "--soon-days", "30"), (p, "--as-of", "2026-03-10"), (p, "--tz", "Mars/Base"),
                   (p, "--rules", "none.csv"), (p, "--expected", p)):
             self.assertEqual(cli(*a)[0], 3, a)
 
@@ -477,7 +421,7 @@ class Output(TempCase):
                            "--as-of", "2026-03-10T08:00", "--tz", "Europe/Istanbul")
         self.assertEqual(code, 1)
         self.assertIn(out.strip(), (KIT / "README.md").read_text(encoding="utf-8"))
-        order = [out.index(t) for t in ("\nMISSING", "\nACT TODAY", "\nRUNS OUT SOON", "\nREPEATED NOISE")]
+        order = [out.index(t) for t in ("\nMISSING", "\nACT TODAY", "\nRUNS OUT OR FILLS UP", "\nREPEATED NOISE")]
         self.assertEqual(order, sorted(order))
 
 
@@ -492,21 +436,25 @@ class Load(unittest.TestCase):
         self.assertLess(clock.perf_counter() - t, 60)
         self.assertEqual(r["read"], 50_000)
         self.assertEqual(sum(p["count"] for p in r["problems"]), 10_000)
+        d.as_text(r)
+        self.assertLess(clock.perf_counter() - t, 90)
 
     def test_hostile_text_and_patterns(self):
         t = clock.perf_counter()
         long = ["=?" * 50_000, "=?a?q?" * 20_000, "a" * 100_000, "1." * 50_000, "5 " * 50_000, "0:0" * 40_000, "<" * 100_000,
                 "in 5 " * 20_000, "#" * 100_000, "a-" * 50_000, "%5 " * 40_000, "((((" * 30_000, "1-1-" * 30_000, "ab1" * 30_000]
         for s in long:
-            m = d.parse_eml(("From: a@example.com\nDate: " + s + "\nSubject: " + s + "\nContent-Type: text/html\n\n" + s).encode(), "x")
+            m = read_mail.parse_eml(("From: a@example.com\nDate: " + s + "\nSubject: " + s + "\nContent-Type: text/html\n\n" + s).encode(), "x")
             for text in (m.subject, m.text):
                 f = d.fold(text)
                 RULES.classify("a", f)
                 d.subject_key(f)
-                d.stated_expiry(f, at("2026-03-01T00:00"), None)
-                d.stated_percent(f)
+                RULES.item(f, "job")
+                RULES.says_nothing_else(f, ())
+            d.no_run_id(m.text)
+            d.quote(m)
             d.address(d.clean(s))
-            d.parse_size(s[:200_000])
+            read_mail.parse_size(s[:200_000])
             d.iso_date(s)
         for p in ("(a+)+$", "a*" * 200 + "b", "[", "*" * 1000, "(a|a)*b"):      # text, never a regular expression
             d.Pattern(p).matches("a" * 500)

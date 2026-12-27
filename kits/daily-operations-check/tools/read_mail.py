@@ -7,7 +7,7 @@ import html
 import io
 import re
 import unicodedata
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from email import message_from_bytes
 from email.header import decode_header, make_header
 from email.utils import getaddresses, parsedate_tz
@@ -37,66 +37,9 @@ def clean(s, limit=MAX_SUBJECT):
     return " ".join(s.split())[:limit]
 
 
-# ---------- dates in text ----------
-
-MONTHS = {name: n for n, group in enumerate([
-    "january jan ocak", "february feb subat", "march mar mart", "april apr nisan", "may mayis", "june jun haziran",
-    "july jul temmuz", "august aug agustos", "september sep sept eylul", "october oct ekim", "november nov kasim",
-    "december dec aralik"], 1) for name in group.split()}
-_MON = "(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + ")"
-RE_YMD = re.compile(r"(?<![0-9])(20[0-9]{2})([-/.])([0-9]{1,2})\2([0-9]{1,2})(?![0-9])")
-RE_NUM = re.compile(r"(?<![0-9])(?<![0-9]\.)([0-9]{1,2})([-/.])([0-9]{1,2})\2(20[0-9]{2}|[0-9]{2})(?!\.?[0-9])")
-RE_DMON = re.compile(r"(?<![0-9])([0-9]{1,2})(?:st|nd|rd|th)?[ .-]{1,3}" + _MON + r"\b(?:[ ,.-]{1,3}(20[0-9]{2})(?![0-9]))?")
-RE_MOND = re.compile(r"\b" + _MON + r"[ .]{1,3}([0-9]{1,2})(?:st|nd|rd|th)?(?![0-9])(?:[ ,]{1,3}(20[0-9]{2})(?![0-9]))?")
-RE_REL = re.compile(r"\b(?:(?:in|(within))(?: the next)? ([0-9]{1,4}) (day|hour)s?\b|([0-9]{1,4}) (day|hour)s? (?:left|remaining)\b"
-                    r"|([0-9]{1,4}) (gun|saat) (?:(icinde)|sonra|kaldi)\b|(today|bugun)\b|(tomorrow|yarin)\b)")
-RE_TIME = re.compile(r"(?<![0-9])[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]+)?(?![0-9])")
-MARK = "\ue000-\uf8ff"          # private-use characters: one stands for each date found, its number is the index
-
-
-def safe_date(y, m, d):
-    try:
-        return date(int(y), int(m), int(d))
-    except ValueError:
-        return None
-
-
-def numeric_date(a, b, y, order):
-    """(date, problem). Day/month order is used only when it is proven or was given."""
-    if len(y) == 2:
-        return None, "two-digit year"
-    a, b = int(a), int(b)
-    if order == "dmy" or (order is None and a > 12):
-        got = safe_date(y, b, a)
-    elif order == "mdy" or (order is None and b > 12) or a == b:
-        got = safe_date(y, a, b)
-    else:
-        return None, "day/month order is ambiguous"
-    return got, None if got else "not a valid date"
-
-
-def mark_dates(text, order, sent=None):
-    """Put a mark in place of every date in folded text. Returns (text, [(date, problem, relative, note)]).
-    With 'sent' (local time), 'in 5 days' and 'tomorrow' are dates too."""
-    found = []
-
-    def put(d, problem=None, relative=False, note=""):
-        found.append((d, None if d else problem or "not a valid date", relative, note))
-        return f" {chr(0xE000 + len(found) - 1)} "
-
-    def named(day, mon, year):
-        return put(safe_date(year, MONTHS[mon], day)) if year else put(None, "date without a year")
-
-    def relative(m):
-        n = int(m[2] or m[4] or m[6] or (1 if m[10] else 0))
-        unit = "hours" if (m[3] or m[5] or m[7]) in ("hour", "saat") else "days"
-        return put((sent + timedelta(**{unit: n})).date(), None, True, "at the latest" if m[1] or m[8] else "")
-
-    text = RE_YMD.sub(lambda m: put(safe_date(m[1], m[3], m[4])), text)
-    text = RE_NUM.sub(lambda m: put(*numeric_date(m[1], m[3], m[4], order)), text)
-    text = RE_DMON.sub(lambda m: named(m[1], m[2], m[3]), text)
-    text = RE_MOND.sub(lambda m: named(m[2], m[1], m[3]), text)
-    return " ".join((RE_REL.sub(relative, text) if sent else text).split()), found
+def clean_text(s):
+    """The body, line by line, so that a line can be quoted."""
+    return "\n".join(x for x in (clean(ln, MAX_TEXT) for ln in s[:MAX_TEXT * 4].splitlines()) if x)[:MAX_TEXT]
 
 
 def zone_of(name):
@@ -155,14 +98,15 @@ def header_date(raw):
 
 def strip_html(s):
     out, skip = [], False
-    for part in (">" + s).split("<"):
+    for part in (">" + " ".join(s.split())).split("<"):
         tag, sep, rest = part.partition(">")
         name = tag[:8].lower()
         if name.startswith(("style", "script", "/style", "/script")):
             skip = name[0] != "/"
         if sep and not skip:
-            out.append(rest)
-    return html.unescape(" ".join(out))
+            line = re.match(r"/?(?:br|p|div|tr|li|h[1-6]|table)\b", name)
+            out.append(("\n" if line else " ") + rest)
+    return html.unescape("".join(out))
 
 
 def parse_eml(data, where):
@@ -196,7 +140,7 @@ def parse_eml(data, where):
         note = "received"
     return Msg(when=when, naive=naive, sender_text=clean(header_text(head.get("from", ""))), size=len(data), att=att,
                subject=clean(header_text(head.get("subject", ""))), mid=(head.get("message-id") or "").strip()[:300],
-               text=clean(texts.get("text/plain") or strip_html(texts.get("text/html", "")), MAX_TEXT), note=note, where=where)
+               text=clean_text(texts.get("text/plain") or strip_html(texts.get("text/html", ""))), note=note, where=where)
 
 
 RE_FROM_LINE = re.compile(rb"^From \S{1,300} .{0,60}[0-9]{1,2}:[0-9]{2}.{0,30}[0-9]{4}")
@@ -313,17 +257,16 @@ def csv_order(values, order, notes):
 
 
 def csv_date(raw, order):
-    """(aware datetime or None, naive datetime or None) from a cell."""
+    """(aware datetime or None, naive datetime or None) from a cell. A two-digit year is not guessed."""
     got, m = iso_date(raw), RE_CSVDATE.match(fold(raw))
+    if not got and not m:
+        return header_date(raw)
     try:
         if got:
             return (got.astimezone(UTC), None) if got.tzinfo else (None, got)
-        if not m:
-            return header_date(raw)
-        day, hour = numeric_date(m[1], m[3], m[4], order)[0], int(m[5] or 0)
-        if m[8]:
-            hour = hour % 12 + (12 if m[8] in ("pm", "os") else 0)
-        return None, datetime.combine(day, time(hour, int(m[6] or 0), int(m[7] or 0))) if day else None
+        day, month = (m[1], m[3]) if order == "dmy" else (m[3], m[1])
+        hour = int(m[5] or 0) % 12 + 12 * (m[8] in ("pm", "os")) if m[8] else int(m[5] or 0)
+        return None, datetime(int(m[4]), int(month), int(day), hour, int(m[6] or 0), int(m[7] or 0)) if len(m[4]) == 4 else None
     except (ValueError, OverflowError):
         return None, None
 
@@ -356,7 +299,7 @@ def read_csv_messages(path, args, notes):
         when, naive = csv_date(cell(r, "date"), order)
         yield Msg(when=when, naive=naive, sender_text=clean(cell(r, "from")), subject=clean(cell(r, "subject")),
                   size=parse_size(cell(r, "size")), att=parse_size(cell(r, "attachment_size")),
-                  text=clean(cell(r, "snippet"), MAX_TEXT), mid=cell(r, "id"), where=f"row {n}")
+                  text=clean_text(cell(r, "snippet")), mid=cell(r, "id"), where=f"row {n}")
 
 
 def read_input(args, notes):

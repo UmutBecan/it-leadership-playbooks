@@ -50,7 +50,7 @@ class Unknown(unittest.TestCase):
         self.assertEqual(subjects(r)[:2], ["Memo II", "Memo HH"])
         self.assertEqual(out.count(" line: "), 15)
         self.assertIn("and 3 more", out)
-        self.assertIn("Notice AA", d.as_markdown(r))
+        self.assertIn("Notice AA", d.as_text(r, full=True))
 
     def test_senders_are_never_merged(self):
         r, _ = check(body("Monthly note", ""), body("Monthly note", "", sender="b@example.com"))
@@ -91,16 +91,27 @@ class Silence(TempCase):
         self.assertIn("ticket # of 90 closed", two[0])
         self.assertEqual(self.day(("a@example.com", "Ticket 43 of 90 closed"), rules_extra=two)[0], 0)
 
-    def test_a_star_never_hides_an_alarm(self):
-        wide = ["info,,news@example.net,,,", "info,,,weekly note *,,"]
-        self.assertEqual(self.day(("news@example.net", "Anything"), ("a@example.com", "Weekly note from Ann"), rules_extra=wide)[0], 0)
+    def test_a_whole_sender_never_hides_an_alarm(self):
+        wide = ["info,,news@example.net,,,"]
+        self.assertEqual(self.day(("news@example.net", "Anything"), rules_extra=wide)[0], 0)
         for s in ("Backup failed", "Weekly note expires on 2026-03-12", "Disk full on srv-01"):
             self.assertNotEqual(self.day(("news@example.net", s), rules_extra=wide)[0], 0, s)
+        self.assertEqual(self.day(rules_extra=["info,,,weekly note *,,"])[0], 3)      # no pattern that is wider than it looks
 
     def test_no_line_is_offered_that_would_be_too_wide(self):
         for sender, s in (("news@example.net", ""), ("news@example.net", "..."), ("", "Hello")):
             code, out, _ = self.day((sender, s))
             self.assertEqual((code, self.lines(out)), (2, ["no exact line is possible for this subject"]))
+
+    def test_only_the_same_subject_stays_quiet(self):
+        for s, others in (("Licence expires 2026-12-12", ("Licence expires 2026-03-12", "Licence expires 2026-12-12, revoked")),
+                          ("Quota <90% used", ("Quota >90% used", "Quota <91% used")), ("Token expires at 10:00", ("Token expires at 11:00",))):
+            code, out, _ = self.day(("a@example.com", s), ("a@example.com", s))
+            self.assertEqual((code, len(self.lines(out))), (1, 1), s)
+            line = self.lines(out)
+            self.assertEqual(self.day(("a@example.com", s), rules_extra=line)[0], 0, s)
+            for other in others:
+                self.assertEqual(self.day(("a@example.com", other), rules_extra=line)[0], 1, other)
 
     def test_files_hold_every_group(self):
         rows = [("a@example.com", f"Memo {chr(65 + i // 5)}{chr(97 + i % 5)}x") for i in range(12)]
@@ -109,8 +120,8 @@ class Silence(TempCase):
         with open(self.dir / "o.csv", encoding="utf-8-sig", newline="") as f:
             got = [r for r in csv.DictReader(f) if r["section"] == "read yourself"]
         self.assertEqual(len(got), 14)
-        self.assertTrue(all(r["rule"].startswith("info,,") and r["sender"] for r in got))
-        self.assertIn(got[0]["rule"], (self.dir / "o.md").read_text(encoding="utf-8"))
+        self.assertTrue(all(r["line"].startswith("info,,") and r["sender"] for r in got))
+        self.assertIn(got[0]["line"], (self.dir / "o.md").read_text(encoding="utf-8"))
 
 
 class ListedReport(unittest.TestCase):
@@ -128,70 +139,119 @@ class ListedReport(unittest.TestCase):
 
     def test_arrival_is_enough(self):
         r = self.report("Nightly copy report", arrival_is_enough="yes")
-        self.assertEqual((r["code"], r["yourself"], len(r["unstated"])), (0, [], 1))
-        self.assertIn("ARRIVED, STATE NOT STATED", d.as_text(r))
+        self.assertEqual((r["code"], r["yourself"]), (0, []))
+        self.assertIn("Accepted on arrival alone, the subject states no result: Report (1).", d.as_text(r))
+        self.assertEqual(self.report("Nightly copy report 2026-03-10 06:00", arrival_is_enough="yes")["code"], 0)
         self.assertEqual(self.report("Nightly copy report: failed", arrival_is_enough="yes")["code"], 1)    # a known state still counts
+        for end in (" - cancelled", " - skipped", " - job was stopped", " - 0 files copied", ": completed, disk dead", ": not run"):
+            r = self.report("Nightly copy report" + end, arrival_is_enough="yes")
+            self.assertEqual((r["code"], subjects(r)), (2, ["Nightly copy report" + end]))
         with self.assertRaises(d.InputError):
             exp(arrival_is_enough="maybe")
 
 
-class Dates(unittest.TestCase):
-    A, B = "a.example.com expires on 2026-09-12", "b.example.com expires on 2026-03-12"
+class SameItem(unittest.TestCase):
+    def pair(self, bad, bad_text, good, good_text):
+        r, _ = check(body(bad, bad_text), body(good, good_text, 12))
+        return r["problems"][0]["state"], len(r["yourself"])
 
-    def test_every_date_in_the_body_is_seen(self):
-        for text in (f"{self.A}. {self.B}.", f"{self.B}. {self.A}."):
-            r, out = check(body("Certificate expiry report", text))
-            self.assertEqual((r["code"], [x["due"] for x in r["running"]]), (1, ["2026-03-12", "2026-09-12"]))
-        r, _ = check(body("Certificate a.example.com expires on 2026-09-12", self.B))       # the subject does not hide the body
-        self.assertEqual(r["code"], 1)
-        for text in (f"{self.A}, {self.B}.", f"{self.A}. b.example.com: 2026-03-12.", f"{self.A}. Second one expires 05/04/2026."):
-            r, _ = check(body("Certificate expiry report", text))
-            self.assertEqual((r["code"], len(r["unclear"])), (2, 1), text)
+    def test_the_bodies_must_agree_when_the_subject_names_no_machine(self):
+        for a, b in (("Host: DBPROD", "Host: WEBPROD"), ("server srv-01", "server srv-02"), ("VM 1001", "VM 1002"), ("Host: DBPROD", "")):
+            self.assertEqual(self.pair("Host is down", a, "Host is up", b), ("open", 1), (a, b))
+        for a, b in (("Host: DBPROD", "Host: DBPROD"), ("DBPROD is down since 2026-03-09 10:00", "DBPROD is up since 2026-03-09 12:00")):
+            self.assertEqual(self.pair("Host is down", a, "Host is up", b), ("closed", 0), (a, b))
+        self.assertEqual(self.pair("DOWN: srv-01", "no answer to ping", "UP: srv-01", "answers again"), ("closed", 0))
 
-    def test_long_body_is_not_cut_silently(self):
-        r, _ = check(body("Certificate expiry report", (self.A + ". " + "x " * 10_000)[:d.MAX_TEXT]))
-        self.assertEqual((r["code"], len(r["unclear"])), (2, 1))
+    def test_a_cut_body_proves_nothing(self):
+        long = "x " * d.MAX_TEXT
+        self.assertEqual(self.pair("Host is down", long, "Host is up", long), ("open", 1))
 
-    def test_turkish_and_let(self):
-        for s, due in (("SSL sertifikanızın süresinin dolmasına 3 gün kaldı", "2026-03-12"), ("Lisans süresinin sona ermesine 2 gün kaldı", "2026-03-11"),
-                       ("Do not let your domain expire on 2026-03-12", "2026-03-12"), ("3 days left until your certificate expires", "2026-03-12")):
-            r, _ = check(s)
-            self.assertEqual((r["code"], [x["due"] for x in r["running"]]), (1, [due]), s)
-        r, _ = check("Sertifikanın süresi dolmak üzere")
-        self.assertEqual((r["code"], r["unclear"][0][1]), (2, "no date in the text"))
+    def test_machines_that_only_the_body_names(self):
+        r, out = check(body("Backup failed", "server srv-01"), body("Backup failed", "server srv-02", 11))
+        self.assertIn("open for: srv-01, srv-02", out)
+        r, out = check(body("Backup failed", "server ALPHA"), body("Backup failed", "server BETA", 11))
+        self.assertIn("the mail texts differ: 2 versions", out)
 
-    def test_a_date_away_from_the_expiry_wording_is_unclear(self):
-        for s in ("Certificate expiry policy change on 2026-03-20", "Maintenance 2026-03-20: token expiry settings",
-                  "Expired certificates scan scheduled for 2026-03-20", "Certificate issued 2026-03-20 expires soon"):
-            r, _ = check(s)
-            self.assertEqual((r["code"], r["running"], len(r["unclear"])), (2, [], 1), s)
+    def test_dates_are_set_aside_and_versions_are_not(self):
+        for s in ("report 3/14/2026", "report 2026-03-09T06:00", "report 5 April 2026", "report April 5th, 2026", "report 25.04.26",
+                  "report 5 Nisan", "report 09.03.2026 06:12:33"):
+            self.assertEqual(d.bare(d.fold(s)), ["report"], s)
+        for s in ("agent 1.2.10", "ping 192.0.2.10", "serial 10-20-30", "build-2026-03-09.zip", "vm 1001"):
+            self.assertEqual(" ".join(d.bare(s)), s)
+        self.assertEqual(self.pair("Agent 1.2.10 failed", "", "Agent 1.2.11 succeeded", ""), ("open", 1))
 
-    def test_renewal_of_another_host_in_the_body(self):
-        notice = body("Certificate expiry notice", "a.example.com expires on 2026-03-12")
-        r, _ = check(notice, body("Certificate expiry notice: renewed", "b.example.com renewed", 12))
-        self.assertEqual((r["code"], len(r["yourself"])), (1, 1))
-        alert = body("Backup failed", "server srv-01")
-        self.assertEqual(check(alert, body("Backup succeeded", "server srv-02", 12))[0]["code"], 1)
-        self.assertEqual(check(alert, body("Backup succeeded", "server srv-01", 12))[0]["code"], 0)
+    def test_run_numbers_and_names(self):
+        self.assertEqual(self.pair("Run failed: sync #41 (0316909)", "", "Run succeeded: sync #42 (9c1caaf)", ""), ("closed", 0))
+        self.assertEqual(self.pair("Build server disk #2 failed", "", "Build server disk #3 passed", ""), ("open", 1))
 
 
-class Usage(unittest.TestCase):
-    def test_no_untrue_percentage(self):
-        for s in ("Storage quota exceeded by 5% on srv-01", "Storage 5% over quota: user ali", "Quota migration 90% done",
-                  "Disk usage reduced by 20%", "10% of quota remaining", "Kota %5 aşıldı"):
-            r, _ = check(s)
-            self.assertEqual((r["code"], r["running"], len(r["unclear"])), (2, [], 1), s)
-        for s in ("Backup to disk 100% complete", "Mailbox 100% migrated", "Storage vMotion 90% done"):
-            r, _ = check(s)
-            self.assertEqual((r["code"], r["running"], subjects(r)), (2, [], [s]), s)
-        self.assertEqual(check("SQL log file 99% used on db-01")[0]["code"], 1)
+class Notices(unittest.TestCase):
+    def shown(self, *mails, **kw):
+        r, out = check(*mails, **kw)
+        block = out[out.index("RUNS OUT OR FILLS UP"):out.index("READ YOURSELF (")]
+        return r["code"], [(g["count"], g["last"].subject, g["why"]) for g in r["notices"]], block
 
-    def test_a_low_subject_does_not_hide_the_body(self):
-        r, _ = check(body("Disk usage 40%", "D: 97% used"))
-        self.assertEqual(r["code"], 1)
-        r, out = check("Disk usage 40%")
-        self.assertEqual(r["code"], 0)
-        self.assertIn("need nothing yet: 1", out)
+    def test_shown_word_for_word_and_never_judged(self):
+        for s in ("Certificate for a.example.com expires 2026-12-12, revoked today", "Licence expires 2026-12-12, licence suspended",
+                  "Storage 20% used, 3 disks missing", "Storage 20% used - array degraded", "Quota 10% used, sync stopped",
+                  "Your licence has not expired, 3 left", "Licence expires 05/04/2026", "Disk usage 40%", "Kota %5 aşıldı",
+                  "portal sertifikasının süresi 2026-04-02 tarihinde dolacak", "Depolama alanınızın %95'i dolu"):
+            code, rows, block = self.shown(s)
+            self.assertEqual((code, rows), (1, [(1, s, "")]), s)
+            self.assertIn(s, block)
+            self.assertNotIn("text:", block)
+
+    def test_no_word_of_judgement(self):
+        out = self.shown("Certificate expires in 3 days", "Storage 97% used", "Token expired")[2].lower()
+        for word in ("left", "estimate", "percent", "runs out 20", "unclear", "act"):
+            self.assertNotIn(word, out)
+
+    def test_other_text_is_another_line(self):
+        for a, b in (("Server FILESRV: 97% used", "Server WEBSRV: 40% used"), ("User Ayse is at 99% used", "User Mehmet is at 75% used"),
+                     ("Report 1\nAyse", "Report 1\nMehmet"), ("a is full", "A is full")):
+            code, rows, _ = self.shown(body("Storage quota report", a), body("Storage quota report", b, 11))
+            self.assertEqual((code, len(rows)), (1, 2), (a, b))
+        self.assertEqual(len(self.shown("Quota 90% used", "Quota 91% used", "quota 90% used", "Quota 90% used!")[1]), 4)
+        long = "x " * d.MAX_TEXT        # the part that was not read may differ
+        self.assertEqual(len(self.shown(body("Quota", long), body("Quota", long, 11))[1]), 2)
+
+    def test_same_text_is_one_line(self):
+        self.assertEqual(self.shown("Quota 90% used", "Quota 90% used")[1], [(2, "Quota 90% used", "")])
+        self.assertEqual(len(self.shown("Run #12: token expires soon (a1b2c3d)", "Run #13: token expires soon (0316909)")[1]), 1)
+        self.assertEqual(len(self.shown("Disk #1 is full: 100%", "Disk #2 is full: 100%")[1]), 2)
+        self.assertEqual(len(self.shown("Quota exceeded (9500000)", "Quota exceeded (1200000)")[1]), 2)
+
+    def test_the_line_with_the_number_is_quoted(self):
+        for text, quote in (("Hello ADMIN01,\nyour licence ends on 2026-04-01.\nCall 555", "your licence ends on 2026-04-01."),
+                            ("Hello,\nserver srv-01 is concerned", "server srv-01 is concerned"),
+                            ("Ends in two days", "no number in the subject or the body: open the mail"),
+                            ("", "no number in the subject or the body: open the mail")):
+            self.assertEqual(self.shown(body("Licence for srv-07 expires soon", text))[1][0][2], quote)
+        _, rows, block = self.shown(body("Quota warning", "a" * 300 + " 97% used " + "b" * 300))
+        self.assertIn(" 97% used ", rows[0][2])
+        self.assertLess(len(rows[0][2]), 170)
+        self.assertIn("text: ..." + "a" * 10, block)
+
+    def test_a_renewal_does_not_close_it(self):
+        for later in ("Licence renewed", "Resolved: licence expires on 2026-03-12"):
+            r, _ = check("Licence expires on 2026-03-12", later)
+            self.assertEqual((r["code"], len(r["notices"]), subjects(r)), (1, 1, [later]))
+
+    def test_window(self):
+        s = "Licence expires on 2026-04-12"
+        self.assertEqual(self.shown(s, day="2026-02-25")[0], 1)
+        code, rows, block = self.shown(s, day="2026-02-20")
+        self.assertEqual((code, rows), (0, []))
+        self.assertIn("notices of the last 14 days", block)
+        self.assertIn("Expiry and quota notices older than 14 days, no longer shown: 1.", check(s, day="2026-02-20")[1])
+        code, _, block = self.shown(s, day="2026-02-20", notice_days=30)
+        self.assertEqual(code, 1)
+        self.assertIn("notices of the last 30 days", block)
+
+    def test_every_notice_is_on_the_screen_uncut(self):
+        out = self.shown(*[f"Quota of box {i} is {'very ' * 20}full: {i}" for i in range(12)])[2]
+        for i in range(12):
+            self.assertIn(f"very full: {i}\n", out)
 
 
 if __name__ == "__main__":

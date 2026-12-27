@@ -42,7 +42,6 @@ class Recovery(unittest.TestCase):
             r, out = check(bad, later)
             self.assertEqual(r["code"], 1, later)
             self.assertFalse([p for p in r["problems"] if p["state"] == "closed"], later)
-            self.assertFalse([x for x in r["running"] if x["level"] == "closed"], later)
 
     def test_doubtful_recovery_alone_is_visible(self):
         for s in ("Backup job not successful", "Incident 12 not resolved", "web-01 is not online", "Yedekleme başarılı değil",
@@ -61,8 +60,6 @@ class Recovery(unittest.TestCase):
                            ("Backup job failed", "Backup job completed, failed: 0"), ("web-01 is down", "web-01 is up"), ("[build] Run failed: sync #41", "[build] Run succeeded: sync #42")):
             r, out = check(bad, later)
             self.assertEqual((r["code"], r["problems"][0]["state"]), (0, "closed"), later)
-        r, _ = check("Certificate srv-01 will expire in 3 days", "Certificate srv-01 has been renewed")
-        self.assertEqual((r["code"], r["running"][0]["level"]), (0, "closed"))
 
     def test_other_machine_closes_nothing(self):
         for bad, later in (("Backup of VM 1001 failed", "Backup of VM 1002 succeeded"),
@@ -90,69 +87,6 @@ class Recovery(unittest.TestCase):
         self.assertEqual(d.Pattern("a*b*").blank("a only"), "a only")
 
 
-class Expiry(unittest.TestCase):
-    def test_not_renewed_keeps_the_date(self):
-        for s in ("Certificate expires in 3 days if not renewed", "Licence expires 2026-03-12 unless renewed",
-                  "Certificate has not been renewed and expires in 3 days", "Unless renewed, licence expires 2026-03-12"):
-            r, out = check(s)
-            self.assertEqual((r["code"], [x["due"] for x in r["running"]]), (1, ["2026-03-12"]), s)
-            self.assertLess(out.index("ACT TODAY"), out.index(s))
-            self.assertLess(out.index(s), out.index("RUNS OUT SOON"))
-
-    def test_no_date_is_invented(self):
-        for s in ("Your licence has not expired", "No certificates expire in the next 30 days", "Expired certificates: 0",
-                  "0 certificates expired", "Certificate expiry report 2026-03-09", "Expiring certificates 2026-03-09",
-                  "Licence expiring: renew today", "FW: certificate portal expires in 30 days", "İLT: lisans süresi 30 gün sonra dolacak",
-                  "[EXTERNAL] RE: certificate portal expires tomorrow", "Lisansın süresi dolmadı"):
-            r, out = check(s)
-            self.assertEqual((r["running"], r["code"], len(r["unclear"])), ([], 2, 1), s)
-            self.assertIn("UNCLEAR", out)
-        self.assertEqual(check("0 expired certificates")[0]["running"], [])
-        self.assertEqual(check("Certificate expires 2026-03-09")[0]["code"], 1)
-        self.assertEqual(check("FW: certificate portal expires on 2026-03-12")[0]["code"], 1)
-
-    def test_same_subject_other_item(self):
-        s = "SSL certificate expiry notice"
-        a = msg("2026-03-09T10:00", s, text="Certificate for a.example.com expires on 2026-03-12.")
-        b = msg("2026-03-09T12:00", s, text="Certificate for b.example.com expires on 2026-09-12.")
-        r, out = check(a, b)
-        self.assertEqual(r["code"], 1)
-        self.assertIn("runs out 2026-03-12", out)
-        r, out = check(a, b, msg("2026-03-09T13:00", "SSL certificate renewed"))     # which one is not known
-        self.assertEqual(r["code"], 1)
-
-    def test_unclear_notices_do_not_hide_each_other(self):
-        r, _ = check("Licence expires 05/04/2026", "Licence expires 07/04/2026")
-        self.assertEqual(len(r["unclear"]), 2)
-
-    def test_daily_expired_mail_is_one_line(self):
-        r, _ = check(*[msg(f"2026-03-0{i}T10:00", "SSL certificate expired") for i in range(1, 9)])
-        self.assertEqual(len(r["running"]), 1)
-
-
-class Quota(unittest.TestCase):
-    def test_two_quotas_on_one_host(self):
-        r, out = check("Disk usage 95% on srv-01", "Mailbox quota 72% on srv-01")
-        self.assertIn("95 percent used", out)
-        self.assertIn("72 percent used", out)
-        r, out = check(msg("2026-03-09T10:00", "Mailbox quota warning", text="a@example.com is at 95%"),
-                       msg("2026-03-09T11:00", "Mailbox quota warning", text="b@example.com is at 72%"))
-        self.assertIn("95 percent used", out)
-
-    def test_free_space(self):
-        p = lambda s: d.stated_percent(d.fold(s))
-        for s, v in (("Free disk space 5% on srv-01", 95), ("Disk space free: 4% on srv-01", 96), ("Low disk space 5%", 95),
-                     ("Depolama alanınızın %5'i boş", 95), ("Depolama alanınızın %5’i boş", 95), ("Kalan disk alanı %5", 95),
-                     ("Depolama alanınızın %95'i dolu", 95), ("Disk usage 95% (5% free)", 95), ("Disk usage 40%", 40),
-                     ("Low disk space: 95% used", 95), ("Disk space 95% free", 5)):
-            self.assertEqual(p(s), (v, None), s)
-        for s in ("Disk space 5% on srv-01", "Free up disk space: 95%", "Low disk space 95%"):
-            self.assertIsNone(p(s)[0], s)
-            self.assertTrue(p(s)[1], s)
-        for s in ("Free disk space 5% on srv-01", "Disk space free: 4% on srv-01", "Depolama alanınızın %5'i boş"):
-            self.assertEqual(check(s)[0]["code"], 1, s)
-
-
 class Reports(unittest.TestCase):
     def test_monthly_without_a_day_is_judged(self):
         m = [msg(datetime(2025, 12, 1, 7, tzinfo=TZ) + timedelta(days=i), "x") for i in range(100)]
@@ -164,7 +98,7 @@ class Reports(unittest.TestCase):
         r, out = check("Monthly payroll export failed", day="2026-03-05")
         self.assertEqual(r["code"], 2)
         self.assertLess(out.index("STILL OPEN"), out.index("Monthly payroll"))
-        self.assertLess(out.index("Monthly payroll"), out.index("REPEATED NOISE"))
+        self.assertNotIn("REPEATED NOISE", out)
 
     def test_small_report_stays_for_three_days(self):
         days = [datetime(2026, 3, 1, 6, tzinfo=TZ) + timedelta(days=i) for i in range(10)]
@@ -217,7 +151,7 @@ class PipelineMail(TempCase):
 
     def test_key_only_on_alert_rows(self):
         with self.assertRaises(d.InputError):
-            d.Rules(self.write("r.csv", 'class,group,pattern,key_until\nquota,,x," - "\n'))
+            d.Rules(self.write("r.csv", 'class,group,pattern,key_until\nnotice,,x," - "\n'))
         rules = d.Rules(self.write("s.csv", 'class,group,pattern,key_until\nalert,job,broken*," | "\n'))
         r = run([msg("2026-03-09T10:00", "broken pump | a"), msg("2026-03-09T11:00", "broken pump | b")], rules=rules)
         self.assertEqual(len(r["problems"]), 1)
