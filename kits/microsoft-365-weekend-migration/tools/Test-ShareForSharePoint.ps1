@@ -162,6 +162,16 @@ function Stop-Input([string]$Message) {
     [Console]::Error.WriteLine("Input error: $Message")
     exit 3
 }
+function Find-Text([string]$Text, [string]$Pattern) {
+    # Ignores case in the same way on every computer. -match follows the regional format:
+    # on a Turkish one 'ID' does not match 'id'.
+    [regex]::Match($Text, $Pattern, [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant')
+}
+function Get-Extension([string]$Name) {
+    # Not Path.GetExtension: it stops on < > | " in a name, and a list from Linux can have them.
+    $dot = $Name.LastIndexOf('.')
+    if ($dot -lt 0 -or $dot -eq $Name.Length - 1) { '' } else { $Name.Substring($dot) }
+}
 function Get-EncodedLength([string]$Text) {
     $rest = $rxPlain.Replace($Text, '')
     $Text.Length - $rest.Length + 3 * $utf8.GetByteCount($rest)
@@ -346,7 +356,7 @@ function Test-ItemName([string]$Name, [bool]$IsDir, [bool]$AtLibraryRoot, [strin
         if ($Name.EndsWith('.')) { Add-Issue $Item 'FOLDERDOT' $Name 'Rename without the last period' $Stat }
     }
     else {
-        if ($rxScript.IsMatch($Name)) { Add-Issue $Item 'SCRIPT' ([IO.Path]::GetExtension($Name.Trim())) 'Keep it on a file server, or plan a site that allows custom script' $Stat }
+        if ($rxScript.IsMatch($Name)) { Add-Issue $Item 'SCRIPT' (Get-Extension $Name.Trim()) 'Keep it on a file server, or plan a site that allows custom script' $Stat }
         if ($Name.EndsWith('.tmp', $ord)) { Add-Issue $Item 'TMP' $Name 'Leave it out of the move if nobody needs it' $Stat }
         if ($Name.EndsWith('.onetoc2', $ord)) { Add-Issue $Item 'ONENOTE' $Name 'Move this notebook with the OneNote app and leave its folder out of the copy' $Stat }
     }
@@ -370,7 +380,7 @@ $target = $TargetPrefix.Trim()
 if ($target -match '^(https?://[^/]+)(/.*)?$') {
     $tenant = $Matches[1] + '/'
     $target = if ($Matches.ContainsKey(2)) { $Matches[2] } else { '' }
-    if ($target -match '#.*(Inplview|RootFolder)') { Stop-Input '-TargetPrefix: this view hides the folder in its address. Give the path instead, for example sites/Projects/Shared Documents/General.' }
+    if ((Find-Text $target '#.*(Inplview|RootFolder)').Success) { Stop-Input '-TargetPrefix: this view hides the folder in its address. Give the path instead, for example sites/Projects/Shared Documents/General.' }
     $target = $target -replace '#.*$', ''
     $query = ''
     if ($target -match '^([^?]*)[?](.*)$') { $target = $Matches[1]; $query = $Matches[2] }
@@ -379,14 +389,16 @@ if ($target -match '^(https?://[^/]+)(/.*)?$') {
     # a file open, id= is the file and parent= is its folder.
     $folder = ''
     foreach ($key in 'parent', 'id', 'RootFolder') {
-        if (-not $folder -and $query -match "(?i)(?:^|&)$key=([^&]+)") { $folder = [Uri]::UnescapeDataString($Matches[1]).TrimEnd('/') }
+        $m = Find-Text $query "(?:^|&)$key=([^&]+)"
+        if (-not $folder -and $m.Success) { $folder = [Uri]::UnescapeDataString($m.Groups[1].Value).TrimEnd('/') }
     }
     if ($folder -match '^[0-9]+$') { $folder = '' }   # an item number, not a folder
     $library = $target -replace '(?i)/Forms/[^/]+\.aspx$', ''
     if ($folder -and $target -match '(?i)^(.*)/_layouts/') {
         # OneDrive and some library pages: site, then the library is the next name in the folder.
         $library = $Matches[1]
-        if ($folder -match ('(?i)^' + [regex]::Escape($library) + '/[^/]+')) { $library = $Matches[0] }
+        $m = Find-Text $folder ('^' + [regex]::Escape($library) + '/[^/]+')
+        if ($m.Success) { $library = $m.Value }
     }
     if ($folder) {
         if (-not ($folder + '/').StartsWith($library.TrimEnd('/') + '/', [StringComparison]::OrdinalIgnoreCase)) {
@@ -497,13 +509,13 @@ else {
             $type = if ($col.Type -ge 0 -and $f.Count -gt $col.Type) { $f[$col.Type].Trim() } else { $null }
             $isLink = $type -eq 'link'
             $notRead = $type -eq 'not read'   # written by the list command on the page
-            $isDir = $isLink -or $notRead -or $type -match '^(d|dir|directory|folder|file folder|container|true)$'
+            $isDir = $isLink -or $notRead -or $type -in 'd', 'dir', 'directory', 'folder', 'file folder', 'container', 'true'
             $size = [long]0; $problem = if ($notRead) { 'folder could not be read' } else { '' }; $blank = $false
             if (-not $isDir -and -not [long]::TryParse($sizeText, [Globalization.NumberStyles]::None, $inv, [ref]$size)) {
                 $size = $null
                 # Without a type column, a row without size is a folder if the list has something in it.
                 if (-not $type -and $sizeText -eq '') { $blank = $true }
-                elseif ($type -and $type -notmatch '^(f|file|false)$') { $problem = "size '$sizeText', type '$type'" }
+                elseif ($type -and $type -notin 'f', 'file', 'false') { $problem = "size '$sizeText', type '$type'" }
                 elseif ($sizeText -eq '') { $problem = 'size is blank' }
                 else { $problem = "size is not a whole number of bytes: '$sizeText'" }
             }
@@ -591,8 +603,6 @@ $showProgress = -not [Console]::IsOutputRedirected
 try {
     foreach ($b in $badRows) {
         Add-Issue $b[0] 'NOTCHECKED' $b[1] 'Correct the list and run again' $stats[$rootName]
-        # A row that cannot be read may belong to any folder; a row outside the source to none.
-        if ($b[1] -ne 'outside -SourceRoot') { $stats[$rootName].Partial = $true }
     }
 
     $stack = New-Object Collections.Stack
@@ -625,7 +635,7 @@ try {
                 $isDir = $e.IsDir
                 # No size, no type and nothing in it. Without a date and an extension it is an
                 # empty folder; otherwise it may be a file whose size is missing.
-                if (-not $isDir -and $e.Blank -and $null -eq $e.LastWriteTime -and -not [IO.Path]::GetExtension($name)) { $isDir = $true }
+                if (-not $isDir -and $e.Blank -and $null -eq $e.LastWriteTime -and -not (Get-Extension $name)) { $isDir = $true }
                 if ($isDir) {
                     $childKey = if ($isTop) { $name } else { $rel + $sep + $name }
                     $hasContent = $tree.ContainsKey($childKey) -and $tree[$childKey].Count
@@ -709,6 +719,11 @@ try {
         Add-Issue $display 'NOTCHECKED' 'nothing was found' 'Check the path, and that the account can see the content' $stats[$rootName]
         $stats[$rootName].Partial = $true
     }
+    # A row that cannot be used may belong to any folder, so none of them is fully checked.
+    # A row outside the source belongs to none.
+    if (@($badRows | Where-Object { $_[1] -ne 'outside -SourceRoot' }).Count) {
+        foreach ($st in $stats.Values) { $st.Partial = $true }
+    }
     if ($itemCount -gt $MaxItems) { Add-Issue $display 'ITEMS' $itemCount 'Split it over several libraries, or do not sync the whole library' $stats[$rootName] }
 }
 finally { $script:issueWriter.Dispose() }
@@ -731,7 +746,7 @@ try {
         $cells = @((Show-Count $st.Files $u), (Show-Count $sub $u), (Show-Count $st.Bytes $us (ConvertTo-Mb $st.Bytes)),
             (Show-Count $st.Y1 $ua (ConvertTo-Mb $st.Y1)), (Show-Count $st.Y3 $ua (ConvertTo-Mb $st.Y3)), (Show-Count $st.Y5 $ua (ConvertTo-Mb $st.Y5)),
             (Show-Count $st.NoDate $u), (Show-Count $st.NoSize $u), (Show-Count $st.Longest $u), (Show-Count $st.LongestEncoded $u),
-            (Show-Count $st.Blocking $u), (Show-Count $st.Warning $u), (Show-Count $st.Skip $u), $st.NotChecked, $(if ($st.NotChecked) { 'no' } else { 'yes' }))
+            (Show-Count $st.Blocking $u), (Show-Count $st.Warning $u), (Show-Count $st.Skip $u), $st.NotChecked, $(if ($st.NotChecked -or $st.Partial) { 'no' } else { 'yes' }))
         $w.WriteLine((@(ConvertTo-Cell $n) + $cells + @('""', '""', '""')) -join $Delimiter)
     }
 }
@@ -743,7 +758,7 @@ $blockedFolders = 0; $openFolders = 0; $partial = $false
 foreach ($st in $stats.Values) {
     foreach ($k in @($sum.Keys)) { $sum[$k] += $st[$k] }
     if ($st.Blocking -and $st.Name -ne $rootName) { $blockedFolders++ }
-    if ($st.NotChecked -and $st.Name -ne $rootName) { $openFolders++ }
+    if (($st.NotChecked -or $st.Partial) -and $st.Name -ne $rootName) { $openFolders++ }
     if ($st.Partial) { $partial = $true }
 }
 $folderCount = $stats.Count - 1
