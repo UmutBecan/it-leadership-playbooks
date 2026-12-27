@@ -58,3 +58,7 @@ Test every realistic scenario for real before the cutover, and write down what t
 - [ ] Domain, DNS and certificate steps in the runbook, with owners
 - [ ] Test data removed from the tenant afterwards
 - [ ] Closing summary sent to everyone
+
+## Next step
+
+[Microsoft 365 Weekend Migration Kit](../kits/microsoft-365-weekend-migration/README.md): cutover runbook, parity checklist, user announcement and a script that checks whether the data fits the window.

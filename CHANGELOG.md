@@ -15,6 +15,7 @@ Keep a Changelog format; Semantic Versioning for tagged releases. Dates are Euro
 ### Removed
 - Compiled Python files (`__pycache__`), which held absolute paths from the author's machine; a `.gitignore` keeps them out.
 ### Changed
+- The three migration notes link to the weekend migration kit, and the template index links each file.
 - The migration window planner is listed as MIT software in the license scope, as the v0.1.0 release notes already said. The FAQ names all code and the Turkish overview.
 - The experience statement matches the author's profile (IT since 2004, full time since 2010). Work enquiries go to LinkedIn; one support address is used everywhere.
 - The migration kit says how to get the files before the first command.

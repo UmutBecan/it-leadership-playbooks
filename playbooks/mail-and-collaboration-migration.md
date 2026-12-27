@@ -49,3 +49,7 @@ Units with heavy calendar use, field staff on mobile only, and executive assista
 ## Evidence
 
 Inventory of mailboxes and applications that send mail, communication sent, the runbook with actual times, validation results, issue list and closing review.
+
+## Next step
+
+[Microsoft 365 Weekend Migration Kit](../kits/microsoft-365-weekend-migration/README.md): cutover runbook, parity checklist, user announcement and a script that checks whether the data fits the window.
