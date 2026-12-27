@@ -69,6 +69,13 @@ function Get-Snapshot([string]$Folder) {
     return $lines -join "`n"
 }
 
+function Show-Perms([string]$Base, $Run) {
+    # For a failed permission check: the rows and the descriptors behind them.
+    $lines = @($Run.Text) + @($Run.Perms | ForEach-Object { $_.PSObject.Properties.Value -join ' | ' })
+    foreach ($path in $Base, "$Base\S", "$Base\T", "$Base\S\a.txt", "$Base\T\a.txt") { $lines += "$path $((Get-Acl -LiteralPath $path).Sddl)" }
+    return $lines -join "`n"
+}
+
 function Edit-Acl([string]$Path, [scriptblock]$Change) {
     $item = if ([IO.Directory]::Exists($Path)) { New-Object IO.DirectoryInfo($Path) } else { New-Object IO.FileInfo($Path) }
     $acl = $item.GetAccessControl('Access')
@@ -237,7 +244,7 @@ try {
     foreach ($name in 'a.txt', 'sub\b.txt', 'sub\c.txt') { Set-File "$p\Q\T\$name" "sample $name" }
     [IO.Directory]::Move("$p\Q\T", "$p\T")
     $r = Invoke-Tool $p @('-Permissions')
-    Check 'different inherited access at the top folder is reported once' ($r.Code -eq 1 -and $r.Perms.Count -eq 1 -and $r.Perms[0].RelativePath -ceq '.' -and $r.Perms[0].Detail -match 'inherited from above') $r.Text
+    Check 'different inherited access at the top folder is reported once' ($r.Code -eq 1 -and $r.Perms.Count -eq 1 -and $r.Perms[0].RelativePath -ceq '.' -and $r.Perms[0].Detail -match 'inherited from above') (Show-Perms $p $r)
 
     # Changing an owner to another account needs a privilege; with an elevated token, Administrators can own files.
     $p = New-Pair; $file = New-Object IO.FileInfo("$p\T\a.txt")
@@ -247,7 +254,7 @@ try {
     try { $acl.SetOwner($other); $file.SetAccessControl($acl) } catch { $changed = $false }
     if ($changed) {
         $r = Invoke-Tool $p @('-Permissions')
-        Check 'changed owner' ($r.Code -eq 1 -and $r.Perms.Count -eq 1 -and $r.Perms[0].Kind -ceq 'OwnerDiffers') $r.Text
+        Check 'changed owner' ($r.Code -eq 1 -and $r.Perms.Count -eq 1 -and $r.Perms[0].Kind -ceq 'OwnerDiffers') (Show-Perms $p $r)
     }
     else { Write-Output 'SKIP  changed owner (this account may not give files away; runs with an elevated token)' }
 
