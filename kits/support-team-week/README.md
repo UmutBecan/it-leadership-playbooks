@@ -16,7 +16,8 @@ RESULT: DOES NOT FIT, 15.5 h short
 Hours for support  84.0 = 160.0 contract - 40.0 leave - 12.0 meetings - 24.0 project
 Work this week     99.5 = 77.5 tickets + 22.0 scheduled
 Tickets waiting    45 now, 75 at the end of the week (+30), 31.0 minutes each on average
-Clearing them      this week's hours: it does not shrink; next week's hours: 1.1 weeks
+Clearing them      the 45 now, this week's hours: it does not shrink
+                   the 75 left, next week's hours: 1.9 weeks
 
 Which assumption matters most (each one moved by 20%, alone)
                                                  effect    zero at
@@ -69,6 +70,12 @@ In the workbook, clear the yellow cells and fill in yours. It holds 10 people, 1
 | [demand.csv](sample/demand.csv) | work type, `queue` or `scheduled`, number per week, minutes each |
 | [skills.csv](sample/skills.csv) | task, critical (yes or no), one column for each person with an `x` |
 
+**An empty figure is unknown, not zero.** Write `0` when there is none. The script names the empty cell and gives no result. The workbook says `CHECK INPUT` instead of a verdict, shows `Unknown` in every figure that depends on the cell, and says which sheet to correct. If you run the script without `--backlog`, it still answers whether the week fits, and shows waiting tickets as a minimum (`>=30`).
+
+**People are matched by name, not by order.** The names at the top of the Coverage sheet, or the columns of `skills.csv`, must be the same as the names in the people list. You can sort the people. If you replace somebody, change the name in both places and check that person's marks. A name without a match is reported and there is no verdict until you correct it.
+
+List at least one `queue` row with a number and minutes, and at least one task. The kit needs the minutes to turn hours into tickets.
+
 Files saved by Excel with semicolons and decimal commas are accepted. `--swing 30` moves each assumption by 30% instead of 20%, `--markdown` prints a table to paste, and `--json` gives all figures.
 
 Exit codes: `0` fits, `1` tight (one assumption alone can change the answer) or a critical task without two people here, `2` does not fit, `3` input error.
@@ -78,6 +85,7 @@ Exit codes: `0` fits, `1` tight (one assumption alone can change the answer) or 
 - Hours for support = (contract - leave) x (1 - meetings share) - project hours, added up for the team.
 - Hours of work = number x minutes / 60. Scheduled work is done first; tickets get the hours that are left.
 - Tickets added = hours short x 60 / average minutes per ticket.
+- Weeks to clear, with next week's hours = tickets left at the end of this week / tickets the spare hours of next week can take.
 - Next week uses its own leave and project hours, and the same demand as this week.
 
 ## What it does not show
@@ -87,6 +95,7 @@ Exit codes: `0` fits, `1` tight (one assumption alone can change the answer) or 
 - **Who can take which ticket.** Hours are added up as if everyone can take every ticket. The skills list covers only the tasks you write in it.
 - **Errors that share a cause.** Each assumption moves alone. In the example, if all ticket handling times are 20% too high, the gap closes completely.
 - **Days of leave.** When everyone who can do a task has some leave, it says so. You compare the days.
+- **Working days of part-time staff.** Two part-time people count as two people here, also when they never work on the same day. Check this yourself.
 - **Outside help at work.** External hours count as full hours from the first day, without time for access or hand-over.
 - **Cost.** The options are compared in hours and tickets, not money.
 
@@ -94,6 +103,6 @@ Take handling minutes from your own ticket records. The minutes in the sample ar
 
 ## Checked with
 
-The workbook results were calculated by desktop Excel 2021 on Windows and compared with the script and with a calculation by hand in [the tests](../../tests/test_support_team_week.py). Other spreadsheet programs were not tested. [`build/`](build/) holds the script that makes the workbook; you need it only to change the design.
+The workbook results were calculated by desktop Excel 2021 on Windows and compared with the script and with a calculation by hand in [the tests](../../tests/test_support_team_week.py). [More tests](../../tests/test_support_team_week_unknowns_excel.py) empty, misspell or reorder one input at a time and check that the workbook does not give a verdict it cannot support. Other spreadsheet programs were not tested. [`build/`](build/) holds the script that makes the workbook; you need it only to change the design.
 
 Related: [ITSM and service desk](../../playbooks/itsm-and-service-desk.md), [IT KPI catalog](../../playbooks/it-kpi-catalog.md).

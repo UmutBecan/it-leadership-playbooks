@@ -16,6 +16,10 @@ skills.csv  task,critical, then one column per person     (x = can do it)
 The model is for tickets that can wait in a queue, not for live phone calls.
 It plans team hours. It must not be used to rate or rank people.
 
+An empty figure is unknown, not zero: the script names the cell and gives no
+result. Write 0 when there is none. Without --backlog, every number of waiting
+tickets is shown as a minimum (>=).
+
 Exit codes: 0 fits and critical tasks are covered, 1 tight or a critical task
 is not covered twice, 2 does not fit, 3 input or usage error.
 """
@@ -82,7 +86,7 @@ def read_table(path, need):
 def number(row, col, where, sep=",", maximum=None):
     text = row[col]
     if text == "":
-        return 0.0
+        raise PlanError(f"{where}: {col} is empty. Write 0 if there is none.")
     if sep != ",":
         text = text.replace(",", ".")  # decimal comma, only when it cannot be the separator
     try:
@@ -128,9 +132,12 @@ def read_demand(path):
         kind = key(r["kind"])
         if kind not in ("queue", "scheduled"):
             raise PlanError(f"{where}: kind must be queue or scheduled, got {r['kind']!r}")
-        out.append({"work_type": r["work_type"], "kind": kind,
-                    "number": number(r, "number_per_week", where, sep),
-                    "minutes": number(r, "minutes_each", where, sep)})
+        d = {"work_type": r["work_type"], "kind": kind,
+             "number": number(r, "number_per_week", where, sep),
+             "minutes": number(r, "minutes_each", where, sep)}
+        if d["number"] and not d["minutes"]:
+            raise PlanError(f"{where}: minutes_each must be more than 0")
+        out.append(d)
     return out
 
 
@@ -141,10 +148,16 @@ def read_skills(path, people):
     unknown = [c for c in columns if key(c) not in known]
     if unknown:
         raise PlanError(f"{path}: not in people.csv: {', '.join(unknown)}")
+    missing = [p["person"] for p in people if key(p["person"]) not in {key(c) for c in columns}]
+    if missing:
+        raise PlanError(f"{path}: no column for: {', '.join(missing)}. Add it, and leave it empty for a person "
+                        "who can do none of the tasks.")
     out, seen = [], set()
     for n, r in rows:
         where = f"{path} row {n}"
         unique(r["task"], seen, where, "task")
+        if not r["critical"]:
+            raise PlanError(f"{where}: critical is empty. Write yes or no.")
         marks = {}
         for c in ["critical"] + columns:
             v = r[c.casefold()].casefold()
@@ -153,8 +166,7 @@ def read_skills(path, people):
             marks[c] = v in YES
         out.append({"task": r["task"], "critical": marks.pop("critical"),
                     "can": {key(c) for c, yes in marks.items() if yes}})
-    missing = [p["person"] for p in people if key(p["person"]) not in {key(c) for c in columns}]
-    return out, missing
+    return out
 
 
 def week_hours(people, leave, project):
@@ -216,6 +228,7 @@ def sensitivity(demand, hours, balance, swing):
 
 
 def build_plan(people, demand, tasks, backlog=0.0, external=None, swing=20.0):
+    """backlog=None means not known: the waiting tickets are then counted from 0, which gives a minimum."""
     this_week = week_hours(people, "leave_hours", "project_hours")
     next_week = week_hours(people, "next_leave_hours", "next_project_hours")
     if this_week["contract"] <= 0:
@@ -241,16 +254,16 @@ def build_plan(people, demand, tasks, backlog=0.0, external=None, swing=20.0):
             ("Accept the backlog and tell users", 0.0, 0.0),
             ("Move this week's project work to next week", this_week["project"], -this_week["project"]),
             (f"Bring in {ext:.1f} external hours", ext, 0.0)):
-        a = close_week(backlog, this_week["support"] + now, work)
+        a = close_week(backlog or 0.0, this_week["support"] + now, work)
         b = close_week(a["waiting"], next_week["support"] + later, work)
         options.append({"option": name, "balance": round(a["balance"], 9), "waiting": a["waiting"],
                         "next_balance": round(b["balance"], 9), "next_waiting": b["waiting"],
                         "scheduled_not_covered": a["scheduled_not_covered"] + b["scheduled_not_covered"]})
 
-    def weeks(b):
-        if not backlog:
+    def weeks(queue, b):
+        if not queue:
             return 0.0
-        return backlog / (b * 60 / work["average_minutes"]) if b > 0 else None
+        return queue / (b * 60 / work["average_minutes"]) if b > 0 else None
 
     warnings = []
     for p in people:
@@ -260,8 +273,11 @@ def build_plan(people, demand, tasks, backlog=0.0, external=None, swing=20.0):
             if p[proj] > free + 1e-9:
                 warnings.append(f"{p['person']}: project hours {label} are more than the hours available")
     return {"verdict": verdict, "balance": balance, "gap": gap, "hours": this_week, "next_hours": next_week,
-            "work": work, "backlog": backlog, "backlog_end": options[0]["waiting"],
-            "weeks_to_clear": weeks(balance), "weeks_to_clear_next": weeks(next_balance),
+            "work": work, "backlog": backlog, "waiting_is_a_minimum": backlog is None,
+            "backlog_end": options[0]["waiting"],
+            # next week starts with the queue that is left after this week
+            "weeks_to_clear": None if backlog is None else weeks(backlog, balance),
+            "weeks_to_clear_next": None if backlog is None else weeks(options[0]["waiting"], next_balance),
             "swing_pct": swing, "sensitivity": sens, "options": options,
             "coverage": coverage(tasks, people), "warnings": warnings}
 
@@ -290,7 +306,18 @@ def signed(v, digits=1):
 
 def headline(plan):
     b = plan["balance"]
-    return f"{plan['verdict']}, {half_up(abs(b), 1)} h {'short' if b < 0 else 'spare'}"
+    text = f"{plan['verdict']}, {half_up(abs(b), 1)} h {'short' if b < 0 else 'spare'}"
+    return text + ("; tickets waiting now: not given" if plan["backlog"] is None else "")
+
+
+def waiting(plan, v):
+    return (">=" if plan["waiting_is_a_minimum"] else "") + half_up(v)
+
+
+def waiting_line(plan):
+    if plan["backlog"] is None:
+        return f"not given, at least {half_up(plan['backlog_end'])} at the end of the week"
+    return f"{half_up(plan['backlog'])} now, {half_up(plan['backlog_end'])} at the end of the week"
 
 
 def gap_line(plan):
@@ -317,7 +344,13 @@ def to_zero(s):
 
 
 def clear_text(w):
-    return "it does not shrink" if w is None else f"{half_up(w, 1)} weeks"
+    return "it does not shrink" if w is None else f"{half_up(w, 1)} weeks" if w else "none waiting"
+
+
+def no_risk_text(plan):
+    if any(c["critical"] for c in plan["coverage"]):
+        return "None: two or more people here for each one."
+    return "No critical task entered."
 
 
 def cover_text(c):
@@ -337,11 +370,14 @@ def text_report(plan):
            f"Hours for support  {n(h['support'])} = {n(h['contract'])} contract - {n(h['leave'])} leave"
            f" - {n(h['meetings'])} meetings - {n(h['project'])} project",
            f"Work this week     {n(w['hours'])} = {n(w['ticket_hours'])} tickets + {n(w['scheduled_hours'])} scheduled",
-           f"Tickets waiting    {half_up(plan['backlog'])} now, {half_up(plan['backlog_end'])} at the end of the week"
-           f" ({signed(plan['backlog_end'] - plan['backlog'], 0)}), {n(w['average_minutes'])} minutes each on average"]
-    if plan["backlog"]:
-        out.append(f"Clearing them      this week's hours: {clear_text(plan['weeks_to_clear'])};"
-                   f" next week's hours: {clear_text(plan['weeks_to_clear_next'])}")
+           f"Tickets waiting    {waiting_line(plan)}"
+           + ("" if plan["backlog"] is None else f" ({signed(plan['backlog_end'] - plan['backlog'], 0)})")
+           + f", {n(w['average_minutes'])} minutes each on average"]
+    if plan["backlog"] is not None and (plan["backlog"] or plan["backlog_end"]):
+        out.append(f"Clearing them      the {half_up(plan['backlog'])} now, this week's hours: "
+                   f"{clear_text(plan['weeks_to_clear'])}\n"
+                   f"                   the {half_up(plan['backlog_end'])} left, next week's hours: "
+                   f"{clear_text(plan['weeks_to_clear_next'])}")
     out += ["", f"Which assumption matters most (each one moved by {plan['swing_pct']:g}%, alone)",
             f"  {'':<44}{'effect':>9}{'zero at':>11}"]
     for s in plan["sensitivity"]:
@@ -350,13 +386,13 @@ def text_report(plan):
             "Options                                       this week        next week",
             "                                              hours waiting    hours waiting"]
     for o in plan["options"]:
-        out.append(f"  {o['option']:<43}{signed(o['balance']):>6}{half_up(o['waiting']):>8}"
-                   f"{signed(o['next_balance']):>9}{half_up(o['next_waiting']):>8}")
+        out.append(f"  {o['option']:<43}{signed(o['balance']):>6}{waiting(plan, o['waiting']):>8}"
+                   f"{signed(o['next_balance']):>9}{waiting(plan, o['next_waiting']):>8}")
         if o["scheduled_not_covered"] > 0:
             out.append(f"    scheduled work not covered: {n(o['scheduled_not_covered'])} h")
     out += ["  " + gap_line(plan), "", "Critical tasks at risk this week"]
     found = risks(plan)
-    out += [f"  {c['task']}: {cover_text(c)}" for c in found] or ["  None: two or more people here for each one."]
+    out += [f"  {c['task']}: {cover_text(c)}" for c in found] or ["  " + no_risk_text(plan)]
     if plan["warnings"]:
         out += ["", "Check the input"] + ["  " + x for x in plan["warnings"]]
     return "\n".join(out)
@@ -364,17 +400,18 @@ def text_report(plan):
 
 def markdown_report(plan):
     esc = lambda s: s.replace("|", "\\|")
-    out = [f"**{headline(plan)}** | Tickets waiting: {half_up(plan['backlog'])} now, "
-           f"{half_up(plan['backlog_end'])} at the end of the week", "",
+    out = [f"**{headline(plan)}** | Tickets waiting: {waiting_line(plan)}", "",
            "| Option | Hours this week | Waiting | Hours next week | Waiting |", "|---|---:|---:|---:|---:|"]
-    out += [f"| {o['option']} | {signed(o['balance'])} | {half_up(o['waiting'])} | {signed(o['next_balance'])}"
-            f" | {half_up(o['next_waiting'])} |" for o in plan["options"]]
+    out += [f"| {o['option']} | {signed(o['balance'])} | {waiting(plan, o['waiting'])} | {signed(o['next_balance'])}"
+            f" | {waiting(plan, o['next_waiting'])} |" for o in plan["options"]]
     out += ["", gap_line(plan) + " " + answer_line(plan)]
     late = [o for o in plan["options"] if o["scheduled_not_covered"] > 0]
     out += [f"Scheduled work not covered, {o['option'].lower()}: {half_up(o['scheduled_not_covered'], 1)} h" for o in late]
     if risks(plan):
         out += ["", "| Critical task | This week |", "|---|---|"]
         out += [f"| {esc(c['task'])} | {esc(cover_text(c))} |" for c in risks(plan)]
+    else:
+        out += ["", "Critical tasks at risk: " + no_risk_text(plan)]
     if plan["warnings"]:
         out += [""] + ["- Check: " + esc(x) for x in plan["warnings"]]
     return "\n".join(out)
@@ -389,7 +426,8 @@ def main(argv=None):
     ap = Parser(description="Does this week's support work fit the people who are here?",
                 epilog="Plans team hours. Must not be used to rate or rank people.")
     ap.add_argument("folder", help="folder with people.csv, demand.csv and skills.csv")
-    ap.add_argument("--backlog", type=float, default=0.0, help="tickets waiting now (default 0)")
+    ap.add_argument("--backlog", type=float, default=None,
+                    help="tickets waiting now; without it, waiting tickets are shown as a minimum")
     ap.add_argument("--external-hours", type=float, default=None,
                     help="hours of outside help to compare (default: the size of the gap)")
     ap.add_argument("--swing", type=float, default=20.0,
@@ -399,16 +437,15 @@ def main(argv=None):
     fmt.add_argument("--json", action="store_true", help="all figures, for scripts")
     a = ap.parse_args(argv)
     try:
-        for label, v, top in (("--backlog", a.backlog, math.inf), ("--swing", a.swing, 100),
+        for label, v, top in (("--backlog", a.backlog or 0.0, math.inf), ("--swing", a.swing, 100),
                               ("--external-hours", a.external_hours or 0.0, math.inf)):
             if not math.isfinite(v) or not 0 <= v <= top:
                 raise PlanError(f"{label}: out of range: {v}")
         folder = Path(a.folder)
         people = read_people(folder / "people.csv")
         demand = read_demand(folder / "demand.csv")
-        tasks, missing = read_skills(folder / "skills.csv", people)
+        tasks = read_skills(folder / "skills.csv", people)
         plan = build_plan(people, demand, tasks, a.backlog, a.external_hours, a.swing)
-        plan["warnings"] += [f"{m}: no column in skills.csv" for m in missing]
     except PlanError as e:
         print(f"error: {e}", file=sys.stderr)
         return INPUT_ERROR

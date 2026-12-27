@@ -61,7 +61,7 @@ class Sample(unittest.TestCase):
         self.assertAlmostEqual(p["work"]["average_minutes"], 31.0)
         self.assertAlmostEqual(p["backlog_end"] - 45, 15.5 * 60 / 31)
         self.assertIsNone(p["weeks_to_clear"])
-        self.assertAlmostEqual(p["weeks_to_clear_next"], 45 / (20.5 * 60 / 31))
+        self.assertAlmostEqual(p["weeks_to_clear_next"], 75 / (20.5 * 60 / 31))
 
     def test_options(self):
         accept, move, external = sample()[1]["options"]
@@ -215,7 +215,7 @@ class Workbook(unittest.TestCase):
             ("Result", "B7"): 160, ("Result", "B8"): -40, ("Result", "B9"): -12, ("Result", "B10"): -24,
             ("Result", "B11"): 84, ("Result", "B12"): 99.5, ("Result", "B13"): -15.5,
             ("Result", "B16"): 45, ("Result", "B17"): 75, ("Result", "B18"): 30,
-            ("Result", "B19"): "Does not shrink", ("Result", "B20"): 45 / (20.5 * 60 / 31),
+            ("Result", "B19"): "Does not shrink", ("Result", "B20"): 75 / (20.5 * 60 / 31),
             ("Result", "E10"): 15.5, ("Demand", "B22"): 31,
             ("Options", "B16"): 45 - 5 * 60 / 31, ("Options", "C16"): 45 - 5 * 60 / 31,
             ("Options", "D16"): 45 - 21 * 60 / 31, ("Options", "C15"): -3.5,

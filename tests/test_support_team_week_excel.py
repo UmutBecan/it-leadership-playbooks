@@ -27,13 +27,15 @@ class Recalculate(unittest.TestCase):
 
     def excel(self, people, demand, tasks, backlog, external):
         wb = load_workbook(b.TARGET)
-        for name, area in (("People", "A5:G14"), ("Demand", "A5:D16"), ("Coverage", "A6:L20")):
+        for name, area in (("People", "A5:G14"), ("Demand", "A5:D16"), ("Coverage", "A6:L20"), ("Coverage", "C4:L4")):
             for row in wb[name][area]:
                 for c in row:
                     c.value = None
         for r, p in enumerate(people, 5):
             for col, v in zip("ABCDEFG", [p["person"]] + [p[f] / 100 if f == "meeting_pct" else p[f] for f in FIELDS]):
                 wb["People"][f"{col}{r}"] = v
+        for i, p in enumerate(people):
+            wb["Coverage"].cell(4, 3 + i, p["person"])  # the marks belong to the name above them
         for r, d in enumerate(demand, 5):
             for col, v in zip("ABCD", (d["work_type"], d["kind"].capitalize(), d["number"], d["minutes"])):
                 wb["Demand"][f"{col}{r}"] = v
@@ -58,9 +60,10 @@ class Recalculate(unittest.TestCase):
         self.assertEqual(x["Result", "A4"], p["verdict"])
         self.assertAlmostEqual(x["Result", "B11"], p["hours"]["support"], 6)
         for ref, weeks in (("B19", p["weeks_to_clear"]), ("B20", p["weeks_to_clear_next"])):
-            if backlog:
-                self.assertEqual(x["Result", ref], "Does not shrink") if weeks is None else \
-                    self.assertAlmostEqual(x["Result", ref], weeks, 6)
+            if not weeks:
+                self.assertEqual(x["Result", ref], "Does not shrink" if weeks is None else "None waiting")
+            else:
+                self.assertAlmostEqual(x["Result", ref], weeks, 6)
         for col, o in zip("BCD", p["options"]):
             for row, k in ((10, "balance"), (11, "waiting"), (15, "next_balance"), (16, "next_waiting"),
                            (17, "scheduled_not_covered")):
