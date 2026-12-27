@@ -4,7 +4,7 @@ Plain files you can download and adapt. They contain no organization data.
 
 | File | Use |
 |---|---|
-| [`it-budget-template.csv`](it-budget-template.csv) | Budget lines with a cost driver, owner and contract end date |
+| [`it-budget-template.csv`](it-budget-template.csv) | Filled example of budget lines with driver, price, quantity, owner and contract end date; the calculating version is the [budget and contract workbook](../kits/budget-and-contracts/README.md) |
 | [`it-kpi-sheet.csv`](it-kpi-sheet.csv) | KPI definitions with formula, target, owner and source |
 | [`change-request-template.md`](change-request-template.md) | One-page change request with rollback and approval |
 | [`vendor-review-checklist.md`](vendor-review-checklist.md) | Checklist for reviewing a supplier contract |

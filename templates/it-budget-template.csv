@@ -1,11 +1,14 @@
-Category,Line item,Type (CAPEX/OPEX),Driver (per user/per device/fixed),Unit cost,Quantity,Annual cost,Contract end,Owner,Notes
-Licensing,Productivity suite,OPEX,per user,,,,,,
-Licensing,Security tooling,OPEX,per device,,,,,,
-Infrastructure,Server and storage refresh,CAPEX,fixed,,,,,,
-Infrastructure,Network equipment,CAPEX,fixed,,,,,,
-Services,Managed service contract,OPEX,fixed,,,,,,
-Services,Support and maintenance,OPEX,fixed,,,,,,
-End-user,Laptops and peripherals,CAPEX,per user,,,,,,
-Telecom,Internet and mobile,OPEX,fixed,,,,,,
-People,Training and certification,OPEX,per person,,,,,,
-Reserve,Contingency (suggest 5-10%),OPEX,fixed,,,,,,
+Category,Line item,Type (CAPEX/OPEX),Driver,Unit cost (per month charged),Quantity,Months charged,Annual cost,Contract end,Owner,Notes
+Managed services,Hosting,OPEX,fixed fee,20000.00,1,12,240000.00,2027-12-31,Infrastructure lead,"Example, invented. Entity A"
+Licences and subscriptions,Office licences A,OPEX,users,12.00,110,12,15840.00,2028-01-31,Service desk lead,"Example, invented. Entity A"
+Licences and subscriptions,Office licences B,OPEX,users,12.00,45,12,6480.00,2028-01-31,Service desk lead,"Example, invented. Entity B"
+Managed services,Internet lines,OPEX,sites,650.00,3,12,23400.00,2027-10-31,Network lead,"Example, invented. Entity A"
+Licences and subscriptions,Endpoint protection,OPEX,devices,3.40,160,12,6528.00,2027-06-30,Security lead,"Example, invented. Entity A"
+Managed services,Backup service,OPEX,TB stored,28.00,40,12,13440.00,2027-09-30,Infrastructure lead,"Example, invented. Entity A"
+Managed services,Security monitoring,OPEX,fixed fee,2400.00,1,11,26400.00,2028-03-31,Security lead,"Example, invented. Entity A"
+Managed services,Printer service,OPEX,fixed fee,380.00,1,12,4560.00,2027-12-31,Service desk lead,"Example, invented. Entity B"
+Licences and subscriptions,Service desk tool,OPEX,agents,35.00,8,12,3360.00,2027-08-31,Service desk lead,"Example, invented. Entity B"
+Hardware and refresh,Laptops,CAPEX,devices,950.00,24,1,22800.00,,IT manager,"Example, invented. Entity A"
+Hardware and refresh,Network switches,CAPEX,devices,1900.00,7,1,13300.00,,IT manager,"Example, invented. Entity B"
+People and training,Training,OPEX,people,600.00,6,1,3600.00,,IT manager,"Example, invented. Entity A"
+Contingency,Contingency,OPEX,reserve,1000.00,1,12,12000.00,,IT manager,"Example, invented. Entity A"

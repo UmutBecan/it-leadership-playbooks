@@ -1,5 +1,7 @@
 # Vendor review checklist
 
+For the dates and the whole-term cost of each option, use the [budget and contract workbook](../kits/budget-and-contracts/README.md).
+
 - [ ] Service scope and exclusions are written down
 - [ ] SLA: response and resolution times, and what happens when missed
 - [ ] Price model is clear (per unit, tiers, renewal uplift)
