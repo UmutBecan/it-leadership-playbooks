@@ -229,7 +229,8 @@ try {
     $j = "$work\junction"; [void][IO.Directory]::CreateDirectory("$j\real"); [IO.File]::WriteAllText("$j\real\CON.txt", 'x')
     cmd.exe /c mklink /J "$j\link" "$src" | Out-Null
     $r = Run @{ Path = $j }
-    Check 'junction is reported and not followed' "0 LINK 1" "$($r.Code) $(@($r.Issues | ForEach-Object Rule) -join ' ') $((@($r.Folders | ForEach-Object { [int]$_.Files }) | Measure-Object -Sum).Sum)"
+    # It leads outside the source, so its content was not checked: exit 2 and 'unknown', not 0 files.
+    Check 'junction is reported and not followed' "2 LINK unknown 1" "$($r.Code) $(@($r.Issues | ForEach-Object Rule) -join ' ') $(@($r.Folders | ForEach-Object { $_.Files }) -join ' ')"
     [IO.Directory]::Delete("$j\link")
 
     # A folder the account cannot read: exit 2, never a clean result.

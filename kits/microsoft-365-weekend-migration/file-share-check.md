@@ -2,7 +2,9 @@
 
 A copy to SharePoint, Teams or OneDrive fails on names and paths that a Windows file server accepts: a folder called `Forms`, a trailing space, a path over 400 characters. [`tools/Test-ShareForSharePoint.ps1`](tools/Test-ShareForSharePoint.ps1) finds them before the weekend. In the same pass it adds up size and age for each top-level folder, so the owner can decide what does not need to move at all.
 
-It runs in Windows PowerShell 5.1, which is already on the server. Nothing to install, no sign-in, and it only reads.
+It runs in Windows PowerShell 5.1, which is already on the server. Nothing to install, no sign-in, and it only reads the share. The results go to a folder outside it; the script stops when it cannot be sure of that.
+
+**When Microsoft's Migration Manager is the better choice:** once the tenant is ready and you will copy with it anyway. Its [scan](https://learn.microsoft.com/en-us/sharepointmigration/mm-scan) reports size, longest path and readiness for each source path, and the same tool then copies the files and, by default, the folder permissions. It needs an [agent on a Windows computer and SharePoint administrator credentials](https://learn.microsoft.com/en-us/sharepointmigration/mm-setup-clients). This script is for the step before that: no tenant, no agent, and size and age for each top-level folder with columns for the owner's decision. It does not replace the Migration Manager scan before the copy.
 
 ```powershell
 git clone https://github.com/UmutBecan/it-leadership-playbooks
@@ -65,7 +67,9 @@ Rules:     read from Microsoft's pages on 2026-12-27, not tested against a live 
 - It does not check permissions, links inside documents, open files, blocked file types set by your administrator, or storage quota.
 - Reserved names are matched as whole names, as Microsoft lists them: `CON` is reported, `CON.txt` is not.
 - Length is counted in UTF-16 units, as Windows does. Microsoft does not say how emoji are counted.
-- Junctions and symbolic links are listed, not followed. Scan their real folder separately.
+- Junctions, mounted folders, symbolic links and DFS links are listed, not followed. A link that leads outside the source makes the scan incomplete (exit code 2): scan its real folder separately. Cloud files (OneDrive) and deduplicated files are not links and are checked like any other. DFS links and deduplicated volumes were not tested on a real server.
+- A folder that the server hides from your account ([access-based enumeration](https://learn.microsoft.com/en-us/windows-server/storage/dfs-namespaces/enable-access-based-enumeration-on-a-namespace)) is not visible to the script either, so it cannot report it as missing.
+- `$RECYCLE.BIN`, `System Volume Information` and `DfsrPrivate`, where DFS Replication keeps its own copies, are left out and named in the output.
 - Files moved into or out of the share during the scan can be missed. A scan is a snapshot.
 
 ## From the output to a decision
@@ -87,6 +91,39 @@ Rules:     read from Microsoft's pages on 2026-12-27, not tested against a live 
 In this example two decisions take 387.8 GB off the move and leave about 1.2 GB. That remaining figure, not the full size of the share, is what [`window_plan.py`](README.md#plan-the-window-in-one-command) needs as `drive_gb`.
 
 Run the script again after the cleaning, with another `-OutDir`, and keep both results.
+
+## Unknown is not zero
+
+What the script could not read, or was not given, is shown as unknown:
+
+- In `folders.csv` the cell says `unknown (at least 12)`, and `Fully checked` says `no`. On the screen it is `>=12`, or `unknown` when nothing is known.
+- The total says `size unknown, at least 1.2 GB`, and the verdict is `SCAN INCOMPLETE` with exit code 2.
+- A file without a modified date does not stop the check of names. Its age is unknown in the row, and the verdict line gives the number of such files.
+- In a file list, a row without a size counts as a folder only if the list has something in it, if the type column says so, or if the row also has no date and no extension.
+
+A sum in Excel skips cells with `unknown`, so filter on `Fully checked` before you add up a column. Do not use an `at least` figure as `drive_gb`. Get the missing part read first.
+
+## Make a file list without this script
+
+Use a list when the script may not run on the server. These lines need only Windows PowerShell 5.1. `\\?\` in front of the path lets it read paths over 260 characters.
+
+```powershell
+$share = '\\?\UNC\fs01\Projects'   # a local folder: '\\?\D:\Projects'
+$type = {
+    if (($_.Attributes -band 1024) -and ($_.PSIsContainer -or -not $_.Length)) { 'link' }
+    elseif ($_.PSIsContainer) { 'folder' } else { 'file' }
+}
+$modified = { $_.LastWriteTime.ToString('s') }
+Get-ChildItem -LiteralPath $share -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable missed |
+    Select-Object FullName, Length, @{ n = 'Modified'; e = $modified }, @{ n = 'Type'; e = $type } |
+    Export-Csv files.csv -NoTypeInformation -Encoding UTF8
+$missed | ForEach-Object {
+    [pscustomobject]@{ FullName = $_.TargetObject; Length = ''; Modified = ''; Type = 'not read' }
+} |
+    Export-Csv files.csv -Append -NoTypeInformation -Encoding UTF8
+```
+
+The last command adds the folders that could not be read, so the check reports them. Then run the script with `-InputCsv files.csv -SourceRoot \\fs01\Projects`. A list shows a link but not where it leads, so every link in it counts as not checked.
 
 ## Why there are two path lengths
 
@@ -126,9 +163,12 @@ The rules are one table at the top of the script. `-ListRules` prints it with li
 | `TILDE` | a name starts with `~` |
 | `ONENOTE` | a OneNote notebook is present (limit 2 GB each; move it with the OneNote app) |
 | `TMP` | the file is a `.tmp` file |
-| `LINK` | a junction or symbolic link was found |
+| `LINKINSIDE` | a junction or symbolic link leads to a place inside the source; its content is checked there |
 | `ITEMS` | more than 300,000 files and folders in total, Microsoft's recommendation for sync |
-| **Leave behind** | |
+| **Not checked** | |
+| `LINK` | a junction, mounted folder, symbolic link or DFS link leads outside the source, or the target cannot be found |
+| `NOTCHECKED` | a folder could not be read, a list row could not be used, or the source looks empty |
+| **Skip (leave behind)** | |
 | `LEFTBEHIND` | `desktop.ini` and Office lock files (`~$...`): not allowed in the library and normally not needed there |
 
 Four of these are judgements, not quotes:
@@ -144,22 +184,23 @@ Fix blocking issues even when they are few. Microsoft's [migration tool settings
 | Option | Use |
 |---|---|
 | `-SyncRoot "C:\Users\longest.username\Contoso\Projects - Documents"` | Checks the local path for people who sync the library. Use the longest profile path you have. |
-| `-TargetIsSubfolder` | The target is a folder in the library, such as a Teams channel folder. Put that folder in `-TargetPrefix` too. |
+| `-TargetIsSubfolder` | The target is a folder in the library, such as a Teams channel folder. Put that folder in `-TargetPrefix` too. You can paste the address of the open folder from the browser: the script reads the folder from it and sets this option itself. |
 | `-InputCsv files.csv -SourceRoot \\fs01\Projects` | Uses an existing list with path, size in bytes and modified date. Common header names are recognised; others with `-MapColumn "Path=MyHeader"`. For a list from Linux use `/` paths. |
 | `-DateFormat "dd.MM.yyyy HH:mm:ss"` | For a list made on a computer with another regional format. |
 | `-Delimiter ";"` | Output for Excel in regions where `;` separates CSV columns, such as Turkey and Germany. |
 | `-Force` | Replaces earlier results. Without it the script stops, because `folders.csv` may hold decisions. |
 
-Exit codes: `0` no blocking issue, `1` blocking issues, `2` scan incomplete (a folder could not be read, or a list row could not be used), `3` input error. `2` wins over `1`: a partial scan is never reported as finished.
+Exit codes: `0` no blocking issue, `1` blocking issues, `2` scan incomplete (a folder could not be read, a link was not followed, a list row could not be used, or nothing was found), `3` input error. `2` wins over `1`: a partial scan is never reported as finished.
 
 Run it with an account that can read every folder. Use a server with .NET Framework 4.6.2 or later (Windows Server 2016 or later). A test scan of 226,000 files and folders on the local disk of a desktop PC took 137 seconds; a scan over the network will differ. Age uses the modified date; the last-access date is not used because Windows often does not maintain it.
 
 ## Tests
 
-`tests/test_share_for_sharepoint.ps1` at the root of the repository builds its own files, including names such as `CON` and names with a trailing space, and compares the results with robocopy and with a separate file list. It also checks that the example output on this page is current.
+`tests/test_share_for_sharepoint.ps1` at the root of the repository builds its own files, including names such as `CON` and names with a trailing space, and compares the results with robocopy and with a separate file list. It also checks that the example output on this page is current. `tests/test_share_for_sharepoint_extra.ps1` tries to place the output folder inside the source by junction, `\\localhost`, `\\?\` and short name, and covers links, blank values, pasted addresses and the list command above. Run both on Windows; the automatic check of this repository runs only the Python tests.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_share_for_sharepoint.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_share_for_sharepoint_extra.ps1
 ```
 
 Next: [plan the window](README.md#plan-the-window-in-one-command) with the cleaned sizes. For the copy itself, see [file server and DFS migration](../../playbooks/file-server-and-dfs-migration.md).
