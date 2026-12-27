@@ -1,0 +1,12 @@
+class,group,sender,pattern,key_until,note
+ignore,,,0 failed|0 errors|0 error|no errors|without errors|failed: 0|errors: 0|0 hata|hata yok|hatasız|başarısız: 0|no warnings|0 warnings|without warnings|warnings: 0|0 uyarı,,"Phrases blanked before the rows below are tested, so '0 failed' is not a failure. The rest of the subject is still read."
+alert,job,,"[*/*] PR run failed:*"," - ",CI mail: the free commit title after the last ' - ' does not make a new problem. Before the recovery row because a title may say 'resolved'
+alert,job,,"[*] Run failed:*",,CI mail with a branch name: every branch is its own problem
+recovery,job service,,resolved|recovered|recovery:|[recovery]|recovery service alert|recovery host alert|back online|back to normal|cleared|çözüldü|düzeldi|giderildi|normale döndü,,Explicit end of a problem
+alert,job,,fail|failed|failing|failure*|error*|aborted|unsuccessful*|not successful|not completed|başarısız*|hata|hatası|hatalı|hatalar*|tamamlanamadı|yapılamadı,,Jobs and runs. A failure word that is missing here is still listed under READ YOURSELF
+notice,,,expir*|süresi*dol*|sona er*|son kullanma*|geçerlilik*bit*,,Something runs out. The text is shown and never interpreted
+notice,,,quota*|kota*|usage*%|% used|used*%|% full|full*%|% free|free*%|% remaining|low disk space*|disk full|mailbox full|%*dolu|doluluk*|%*boş|boş alan*%|kalan*%,,Something fills up. The text is shown and never interpreted
+alert,security,,suspicious*|unusual sign-in*|quarantine*|malware*|blocked sign-in*|şüpheli*|karantina*|zararlı*,,No recovery row on purpose: nobody mails you that a suspicion was cleared
+alert,service,,down|unreachable|offline|not responding|timeout|timed out|critical|warning*|problem|alert|problem service alert|problem host alert|erişilemiyor|ulaşılamıyor|yanıt vermiyor|kritik|uyarı|arıza*|kesinti*,,Services and devices
+recovery,job,,succeeded|success|successful|successfully|passed|fixed|completed|finished|başarılı|başarıyla|tamamlandı,,"Good result of a job. It counts only for an item seen as a problem, or when a listed report says nothing else"
+recovery,service,,up:|is up|ok:|is ok|: ok|online|reachable|erişilebilir|çalışıyor,,Service is back
