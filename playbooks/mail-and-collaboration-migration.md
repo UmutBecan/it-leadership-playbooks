@@ -36,7 +36,7 @@ Say plainly: the cutover window (for example Friday evening to Monday morning), 
 
 ### 4. Cutover
 
-Lower DNS record lifetimes beforehand. At the window: stop the old service for writes, final sync, switch mail routing. Keep a route for mail that still arrives at the old side for at least 72 hours. Then validate sending and receiving in both directions, validate the personal file area and remote access, publish the sign-in details to users through a separate channel.
+Lower DNS record lifetimes beforehand. At the window: stop the old service for writes, final sync, switch mail routing, then validate sending and receiving in both directions, validate the personal file area and remote access, publish the sign-in details to users through a separate channel. Keep a route for mail that still arrives at the old side for at least 72 hours.
 
 ### 5. After
 

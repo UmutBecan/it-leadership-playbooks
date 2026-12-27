@@ -60,7 +60,7 @@ class ParallelRunTests(MatrixCase):
 
 class UnclearCellTests(MatrixCase):
     def test_blank_or_unreadable_tier_or_wave_is_at_risk(self):
-        for cells in ("8,Tier 0,1", "8,T4,1", "8,,1", "8,T2,wave 1", "8,T2,1.0", "8,T2,"):
+        for cells in ("8,Tier 0,1", "8,T4,1", "8,,1", "8,T2,wave 1", "8,T2,1.0", "8,T2,²", "8,T2,"):
             with self.subTest(cells=cells):
                 p = self.plan(self.tolerance("HR," + cells), "HR")
                 self.assertEqual(p["verdict"], w.AT_RISK)

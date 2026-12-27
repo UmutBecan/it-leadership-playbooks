@@ -133,10 +133,10 @@ def read_tolerance(path):
             entry = {
                 "name": strip_example(r["Business unit"]),
                 "tier": int(m.group(1)) if m else LAST,
-                "wave": int(wave) if wave.isdigit() else LAST,
+                "wave": int(wave) if wave.isdecimal() else LAST,
                 "max_outage_h": number(outage, "Max outage (hours)") if outage else None,
             }
-            if (not m and (r["Tier (T0-T3)"] or "").strip()) or (wave and not wave.isdigit()):
+            if (not m and (r["Tier (T0-T3)"] or "").strip()) or (wave and not wave.isdecimal()):
                 entry["unclear"] = True  # written but unreadable; the plan warns even if another row is clear
             out[key] = merge_strictest(out[key], entry) if key in out else entry
     return out
