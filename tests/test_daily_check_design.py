@@ -155,12 +155,12 @@ class SameItem(unittest.TestCase):
         r, _ = check(body(bad, bad_text), body(good, good_text, 12))
         return r["problems"][0]["state"], len(r["yourself"])
 
-    def test_the_bodies_must_agree_when_the_subject_names_no_machine(self):
+    def test_the_bodies_must_agree(self):
         for a, b in (("Host: DBPROD", "Host: WEBPROD"), ("server srv-01", "server srv-02"), ("VM 1001", "VM 1002"), ("Host: DBPROD", "")):
             self.assertEqual(self.pair("Host is down", a, "Host is up", b), ("open", 1), (a, b))
         for a, b in (("Host: DBPROD", "Host: DBPROD"), ("DBPROD is down since 2026-03-09 10:00", "DBPROD is up since 2026-03-09 12:00")):
             self.assertEqual(self.pair("Host is down", a, "Host is up", b), ("closed", 0), (a, b))
-        self.assertEqual(self.pair("DOWN: srv-01", "no answer to ping", "UP: srv-01", "answers again"), ("closed", 0))
+        self.assertEqual(self.pair("DOWN: srv-01", "no answer to ping", "UP: srv-01", "answers again"), ("open", 1))
 
     def test_a_cut_body_proves_nothing(self):
         long = "x " * d.MAX_TEXT
@@ -241,9 +241,9 @@ class Notices(unittest.TestCase):
         s = "Licence expires on 2026-04-12"
         self.assertEqual(self.shown(s, day="2026-02-25")[0], 1)
         code, rows, block = self.shown(s, day="2026-02-20")
-        self.assertEqual((code, rows), (0, []))
+        self.assertEqual((code, rows), (2, []))
         self.assertIn("notices of the last 14 days", block)
-        self.assertIn("Expiry and quota notices older than 14 days, no longer shown: 1.", check(s, day="2026-02-20")[1])
+        self.assertIn("expiry or quota notices older than 14 days that no rule silences: 1", check(s, day="2026-02-20")[1])
         code, _, block = self.shown(s, day="2026-02-20", notice_days=30)
         self.assertEqual(code, 1)
         self.assertIn("notices of the last 30 days", block)

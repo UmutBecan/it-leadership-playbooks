@@ -12,6 +12,7 @@ from email import message_from_bytes
 from email.header import decode_header, make_header
 from email.utils import getaddresses, parsedate_tz
 from functools import lru_cache
+from itertools import chain, pairwise
 from pathlib import Path
 
 UTC = timezone.utc
@@ -146,14 +147,25 @@ def parse_eml(data, where):
 RE_FROM_LINE = re.compile(rb"^From \S{1,300} .{0,60}[0-9]{1,2}:[0-9]{2}.{0,30}[0-9]{4}")
 
 
+RE_HEADER_LINE = re.compile(rb"^(?:>From |[A-Za-z][!-9;-~]{0,100}:(?!//))")
+DOUBT = "a 'From ' line that may start another message"
+
+
 def read_mbox(path):
+    """A separator is a dated 'From ' line after a blank line and before a header line. A 'From ' line that has only a
+    part of this may be one: the text is not split there, and the line is reported, because a message may be hidden."""
     with open(path, "rb") as f:
         buf, n, blank = None, 0, True
-        for line in f:
-            if blank and RE_FROM_LINE.match(line):
+        for number, (line, following) in enumerate(pairwise(chain(f, [b""])), 1):
+            dated = line.startswith(b"From ") and RE_FROM_LINE.match(line)
+            header = line.startswith(b"From ") and RE_HEADER_LINE.match(following)
+            if dated and blank and (header or buf is None):
                 if buf is not None:
                     yield parse_eml(b"".join(buf), f"message {n}")
                 buf, n = [], n + 1
+            elif buf is not None and (dated or header):
+                yield Msg(problem=DOUBT, where=f"line {number}")
+                buf.append(line)
             elif buf is not None:
                 buf.append(line)
             elif line.strip():

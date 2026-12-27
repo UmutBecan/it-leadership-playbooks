@@ -8,6 +8,8 @@ A morning check for a small IT team whose systems report by e-mail. It reads an 
 
 > **The design rule: no free text is interpreted.** The tool compares words. It does not read a date, a percentage or a "not" out of a mail, and it gives no "days left". What it cannot prove is shown, and the exit code is then not 0.
 
+**Point it at the mailbox or folder that receives system reports, not at a personal inbox.** In a personal inbox most mail lands in READ YOURSELF.
+
 ## Run it
 
 ```bash
@@ -78,12 +80,12 @@ NOTES
 ## The first days
 
 - **READ YOURSELF holds a report you wait for:** add it to `expected.csv`. **A failure:** add its wording to an `alert` row in `rules.csv`. **Harmless:** read the mail, then copy the printed `line:` into `rules.csv`.
-- The line is an `info` row. It fits the whole subject, word by word, from that sender. `#` stands for one number, date or id; the tool prints it only where the value already changed. No pattern means the whole sender; such a row never hides an alert or a notice.
-- **An expiry or quota notice keeps the exit code at 1** until you add its line or it is older than `--notice-days`. A renewal mail does not end it. A line for a subject without a number also hides the next notice with other text in the body.
+- The line is an `info` row. It fits the whole subject, word by word, from that sender. `#` stands for one number, date or id that does not start with a letter, so never for a name such as SRV10001. The tool prints it only where the value already changed; "differs in: 1001, 1002" names the values. No pattern means the whole sender; such a row never hides an alert or a notice.
+- **An expiry or quota notice keeps the exit code at 1** until you add its line. After `--notice-days` it moves to the short block OLDER NOTICES, and the exit code is at least 2 until it is older than `--days`. A renewal mail does not end it. A line for a subject without a number also hides the next notice with other text in the body.
 
 ## Your own mailbox
 
-INPUT is an mbox file (Thunderbird, Google Takeout), a folder of `.eml` files, or a CSV with date, from and subject; size and snippet (the body) are optional. Common English and Turkish column names are recognised, others with `--map date="My column"`. Outlook `.msg` files are counted as unreadable. Then write `expected.csv`, the reports somebody would miss:
+INPUT is the exported system report mailbox: an mbox file (Thunderbird, Google Takeout), a folder of `.eml` files, or a CSV with date, from and subject; size and snippet (the body) are optional. Common English and Turkish column names are recognised, others with `--map date="My column"`. Outlook `.msg` files are counted as unreadable. An mbox line that starts with `From ` and may or may not begin a new message makes the file NOT PROVEN; the line number is printed, so open the file there. Then write `expected.csv`, the reports somebody would miss:
 
 | Column | Meaning |
 |---|---|
@@ -91,7 +93,7 @@ INPUT is an mbox file (Thunderbird, Google Takeout), a folder of `.eml` files, o
 | `sender_pattern`, `subject_pattern` | At least one. Without a sender, any sender with that subject counts |
 | `schedule`, `day`, `time` | `daily`, `weekdays`, `weekly` (`mon` to `sun`) or `monthly` (`1` to `31`, `last`). `time` is local time in `--tz`. Without day and time, one report per day, week or month is enough |
 | `grace_hours`, `min_size_kb`, `min_attachment_kb` | How late is still fine; optional smallest sizes |
-| `arrival_is_enough` | `yes`: the subject never states a result, and you accept that. Only a subject made of the words of `subject_pattern`, dates and times is accepted; any other wording goes to READ YOURSELF |
+| `arrival_is_enough` | `yes`: the subject never states a result, and you accept that. Only a subject made of the words of `subject_pattern`, dates and times is accepted; any other word, and the signs `!`, `?` and `=`, send it to READ YOURSELF. Punctuation such as `. , : ; - / ( )` is ignored |
 
 Replies, forwards and automatic answers are not arrivals, unless the subject pattern starts with `FW:`. If the pattern also matches failed runs, a failed run counts as arrived and shows as an alert.
 
@@ -101,7 +103,7 @@ Replies, forwards and automatic answers are not arrivals, unless the subject pat
 
 Classes: `info` is known and harmless. `ignore` blanks a phrase such as "0 failed" before the other rows are tested. `alert` is a problem; with `key_until`, only the text before the last such separator identifies it. `notice` is something that runs out or fills up, shown word for word. `recovery` ends a problem of the groups it names.
 
-**A recovery closes only an identical item:** later, same sender, same group, and the same words once state words, dates and times are taken out. If the subject names no machine (a word with a digit or an inner dot), the bodies must agree in the same way. So "Host is up" for WEBPROD does not close "Host is down" for DBPROD. The price: a true recovery with other wording stays on the screen until a person looks. A good word alone is listed too, unless it closes an alert or an expected report says nothing else: "Backup completed, vault sealed" is half understood.
+**A recovery closes only an identical item:** later, same sender, same group, and the same words in the subject and in the body, once state words, dates and times are taken out. This also holds when the subject names a machine: "M365 backup succeeded" for one tenant does not close "M365 backup failed" for another. A recovery dated later than the check time closes nothing. The price: after a true recovery with another body ("took 5 min", "took 6 min") the alert stays on the screen until a person looks. A good word alone is listed too, unless it closes an alert or an expected report says nothing else: "Backup completed, vault sealed" is half understood.
 
 ## Reading the result
 
@@ -109,10 +111,12 @@ STOPPED means the last two or more did not arrive, MISSED the last one; GAP mean
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every subject was recognised and none asks for anything. The headline says so when an older gap is still listed |
-| 1 | Action needed: a missing or small report, an alert of the last 3 days, or an expiry or quota notice |
-| 2 | Not proven: mail to read yourself, an older alert without recovery, no expected list, or an export that is too short, too old, has a hole of more than 8 days or holds unreadable mail |
+| 0 | Every subject in the `--days` period was recognised and none asks for anything. The headline says so when an older gap is still listed |
+| 1 | Action needed: a missing or small report, an alert of the last 3 days, or an expiry or quota notice of the last `--notice-days` |
+| 2 | Not proven: mail to read yourself, an older notice or alert that is still open, no expected list, mail dated later than `--as-of`, or an export that is too short, too old, has a hole of more than 8 days or holds unreadable mail |
 | 3 | Input error |
+
+Without `--as-of` the check time is now, and mail with a later date (a fast clock, a wrong `--tz`) is judged like any other. With `--as-of` later mail is not judged: it is listed under NOT PROVEN.
 
 Options: `--days` (default 35), `--notice-days` (default 14), `--as-of`, `--tz`, `--date-order` (CSV date column), `--map`, `--encoding`, `--rules`, `--markdown FILE`, `--csv FILE`. The two files hold everything the screen shortens.
 
@@ -120,7 +124,7 @@ Options: `--days` (default 35), `--notice-days` (default 14), `--as-of`, `--tz`,
 
 - **It cannot see a wrong statement.** A job that mails "success" and copied nothing is a success here, unless the size gives it away. Test the restore: [test plan](../../templates/disaster-recovery-test-plan.md), [how to run it](../../case-studies/01-disaster-recovery-test.md).
 - **Only the subject is judged.** Failure words, dates or percentages in the body of a mail with a good, known subject are not seen. A notice shows its body line only when its subject has no number. Open the mail before you decide.
-- Items that neither subject nor text tells apart are one item. Your own `info` rows are trusted. The sender address is not verified. It knows only what is in the export. There is no "seen" mark: an open item is listed every day.
+- Items that neither subject nor text tells apart are one item. Your own `info` rows are trusted. The sender address is not verified. It knows only what is in the export and in the `--days` period: an expiry notice mailed before that is not shown. There is no "seen" mark: an open item is listed every day.
 - The output holds subjects, lines of mail text and sender addresses. Keep it internal and out of any repository. Ask who may read the mailbox before you export it.
 
 ## Use another tool when you can
