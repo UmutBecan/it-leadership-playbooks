@@ -19,7 +19,7 @@ Short, practical documents. Each one states the goal, the method, the measures a
 
 ## Templates
 
-Downloadable files in [templates/](templates/): an IT budget sheet, a KPI sheet, a change request, a vendor review checklist, a major incident runbook, a post-incident review, and the migration set (cutover runbook, tolerance matrix, parity checklist, user announcement).
+Downloadable files in [templates/](templates/): an IT budget sheet, a KPI sheet, a change request, a vendor review checklist, a major incident runbook, a post-incident review, a disaster recovery [test plan](templates/disaster-recovery-test-plan.md) and [test report](templates/disaster-recovery-test-report.md), and the migration set (cutover runbook, tolerance matrix, parity checklist, user announcement).
 
 ## Method notes
 

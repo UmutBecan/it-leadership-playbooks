@@ -14,6 +14,8 @@ Plain files you can download and adapt. They contain no organization data.
 | `user-announcement-template.md` | Early notice and reminder to users before a service move |
 | `major-incident-runbook.md` | Severity levels, roles, first 15 minutes, update text and closing criteria |
 | `post-incident-review.md` | Timeline, causes, and actions with an owner, a date and a check |
+| `disaster-recovery-test-plan.md` | Systems, start-up order, stop criteria, failover log and fail-back plan for a recovery test |
+| `disaster-recovery-test-report.md` | One-page report: confirmed, not confirmed, time against target, actions |
 
 Open the CSV files in any spreadsheet tool.
 
