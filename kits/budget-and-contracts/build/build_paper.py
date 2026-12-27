@@ -23,6 +23,7 @@ import contract_decision as cd  # noqa: E402
 
 NAVY = RGBColor(0x1F, 0x3A, 0x5F)
 WIDTH = 17.4
+SLACK = 15  # days kept free between signature and the last day to give notice
 
 
 def shade(cell, colour):
@@ -93,7 +94,15 @@ def build(target, stamp):
     s_in, years = c["smaller"], c["years"]
     decide = d.DECISIONS[0][1]
     left = (notice - decide).days
-    checkpoint = notice - timedelta(days=30)
+    offers, approvals, preparation = next(x for x in d.CONTRACTS if x[0] == c["service"])[8:11]
+    offers_in = decide + timedelta(days=offers)
+    approved = offers_in + timedelta(days=approvals)
+    # Clean-up runs beside the talks and approvals; signature ends well before the last notice day.
+    clean = decide + timedelta(days=31)
+    cleaned = clean + timedelta(days=preparation)
+    signed = notice - timedelta(days=SLACK)
+    checkpoint = approved
+    assert cleaned < approved < signed, "the example plan has no slack"
     # What would change the advice
     factor = sum(cd.yearly(Decimal(1), s_in["increase"], years, True))
     units = (1 - (move["total"] - s_in["one_off"]) / (c["annual"] * factor)) * 100
@@ -129,7 +138,8 @@ def build(target, stamp):
 
     heading(doc, "1. Why now, and the cost of not deciding")
     para(doc, f"Offers, internal approvals and preparation need {c['work_days']} days before notice can be given safely, so the work had to start by {start}. "
-         f"On {decide}, {left} days are left. The missing {c['work_days'] - left} days are recovered by starting the legal review of price and exit terms while the offers are still open.")
+         f"On {decide}, {left} days are left. That count puts the steps one after another. The plan in section 6 runs the clean-up beside the talks and approvals instead, "
+         f"which recovers the missing {c['work_days'] - left} days and keeps {SLACK} days free before the notice date.")
     para(doc, f"**If nobody decides,** the contract renews by itself at {money(stay['years'][0])} for the first year and rises {c['change_pct']}% a year. "
          f"Over {years} years that is {money(stay['total'] - small['total'])} more than option C.")
 
@@ -139,7 +149,7 @@ def build(target, stamp):
         ("A. Do nothing", money(stay["total"]), "Rejected", "Highest cost. No price cap. Unused units stay on the bill."),
         ("B. Extend one year unchanged, to gain time", f"{money(stay['years'][0])} for year 1 only", "Rejected", "Same increase, no cap, and the same decision again in a year. Kept only as a fallback if the talks fail near the notice date."),
         ("C. Renew smaller", money(small["total"]), "Recommended", "Lowest cost over the term, no move. Needs the clean-up finished before the new term starts."),
-        ("D. Change provider", money(move["total"]), "Rejected", "Cheapest per year, but the move and the parallel months cost more than the lower price returns in this term. The offer stays on the table for the talks."),
+        ("D. Change provider", money(move["total"]), "Rejected", "Cheapest per year, but the move and the parallel months cost more than the lower price returns in this term. The indicative quote is used in the talks."),
     ], [4.2, 3.0, 2.4, WIDTH - 9.6], right=(1,), strong=(3,))
 
     heading(doc, "3. Whole-term cost")
@@ -147,7 +157,10 @@ def build(target, stamp):
         (label, *[money(y) for y in v["years"]], money(v["one_off"]), money(v["parallel"]), money(v["total"]))
         for label, v in (("A. Do nothing", stay), ("C. Renew smaller", small), ("D. Change provider", move))],
         [4.2] + [(WIDTH - 4.2) / (years + 3)] * (years + 3), right=range(1, years + 4), strong=(2,))
-    para(doc, f"Option D assumes {c['move']['months']} months in which both providers are paid, with {money(r['month'])} a month going to the current one. "
+    para(doc, f"**Basis of the figures.** Quote: {money(c['move']['annual'])} for option D, indicative and not binding. Contract: today's {money(c['annual'])} and the {c['change_pct']}% increase. "
+         f"Assumptions until a written offer confirms them: {s_in['units']}% fewer units, {s_in['increase']}% cap for C and D, and all one-off costs.")
+    para(doc, f"**Against today.** Year 1 of option C is {money(small['years'][0])}, which is {money(c['annual'] - small['years'][0])} below the {money(c['annual'])} paid now. Year 1 of option A is {money(stay['years'][0] - c['annual'])} above it.")
+    para(doc, f"The one-off cost is shown separately from the years: for option C it is paid in {cleaned.year}, before the new term. Option D assumes {c['move']['months']} months in which both providers are paid, with {money(r['month'])} a month going to the current one. "
          f"Against staying, option D is cheaper from year {r['cheaper_from'][cd.STAY]}. Against option C, it is not cheaper within the term.")
     para(doc, f"**What would change this advice.** Option D becomes cheaper than option C if parallel running is shorter than {parallel:.2f} months, "
          f"or if fewer than {units:.1f}% of the units can really be removed. Without the {s_in['increase']}% cap, option C costs {money(no_cap)}: "
@@ -166,30 +179,28 @@ def build(target, stamp):
     table(doc, [
         ("Risk", "Effect", "Action", "Owner"),
         ("Fewer units can be removed than planned", f"Below {units:.1f}%, option D is cheaper", "Confirm the list with each system owner before the offer is signed", "Infrastructure lead"),
-        ("The supplier refuses the cap", f"{money(no_cap - small['total'])} more over the term", "Keep the option D offer valid until the cap is in writing", "Purchasing"),
+        ("The supplier refuses the cap", f"{money(no_cap - small['total'])} more over the term", "Get a binding option D offer that stays valid until the cap is in writing", "Purchasing"),
         ("Approvals take longer than planned", "The notice date passes and option A happens", f"Weekly check. On {checkpoint}, decide whether to give notice as a precaution", "IT manager"),
         ("A removed unit is still needed", "Service interruption", "Switch off first, delete later; keep a backup that has been restored once", "Infrastructure lead"),
     ], [4.6, 4.0, 6.0, WIDTH - 14.6])
 
     heading(doc, "6. Plan to the notice date")
-    offers, approvals, preparation = next(x for x in d.CONTRACTS if x[0] == c["service"])[8:11]
-    offers_in = decide + timedelta(days=offers)
-    review = offers_in - timedelta(days=c["work_days"] - left)
-    reviewed = review + timedelta(days=approvals)
     table(doc, [
         ("Step", "From", "To", "Result"),
         ("Offers and talks", f"{decide}", f"{offers_in}", "Written offer with the cap, and a valid offer from the alternative"),
-        ("Legal, finance and purchasing", f"{review}", f"{reviewed}", f"Approved text. Starts {c['work_days'] - left} days before the offers close"),
-        ("Clean-up and data export test", f"{reviewed}", f"{reviewed + timedelta(days=preparation)}", "Unit list confirmed, data return tested"),
-        ("Last day to give notice", "", f"{notice}", "The new contract is signed, or notice is given"),
+        ("Clean-up and data export test", f"{clean}", f"{cleaned}", "Unit list confirmed, data return tested. Runs beside the talks"),
+        ("Legal, finance and purchasing", f"{offers_in}", f"{approved}", "Approved text"),
+        ("Signature, or decision to give notice", f"{approved}", f"{signed}", "The new contract is signed, or the notice letter is ready to send"),
+        ("Free days", f"{signed}", f"{notice}", f"{SLACK} days for a late signature or for sending notice with proof of receipt"),
+        ("Last day to give notice", "", f"{notice}", "The supplier must have the notice by this day"),
     ], [5.0, 2.4, 2.4, WIDTH - 9.8])
 
     heading(doc, "7. Internal approvals")
     table(doc, [
         ("Function", "Confirms", "Status in this example"),
         ("Legal", "Notice, price cap, liability, data return and exit terms", "Not started: asked to begin with the exit terms"),
-        ("Finance", f"Budget for {c['end'].year + 1}: {money(small['years'][0])} running cost and {money(small['one_off'])} one-off", "Draft figures shared"),
-        ("Purchasing", "Comparable offers, supplier check, signature route", "Current supplier and one alternative asked"),
+        ("Finance", f"{cleaned.year}: {money(small['one_off'])} one-off for the clean-up, not in the plan, proposed from the contingency. {c['end'].year + 1}: {money(small['years'][0])} running cost", "Draft figures shared"),
+        ("Purchasing", "Comparable offers, supplier check, signature route", "Both suppliers asked. Indicative quote from the alternative received, no binding offer yet"),
     ], [2.6, 8.4, WIDTH - 11.0])
 
     heading(doc, "8. Recommendation")

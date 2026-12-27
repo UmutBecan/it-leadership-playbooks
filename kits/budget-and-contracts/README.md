@@ -77,6 +77,10 @@ For your own data, copy `example-contracts.csv`, replace the rows and leave out 
 
 Every sheet has an empty copy with the same formulas, named "My contracts", "My budget" and so on. Type your settings in column D of the Read me sheet first, then fill the blue cells. There are no macros and no links to other files.
 
+**A blank is unknown, not zero.** If an end date, notice days, an invoice or an offer figure is missing, the row says what is missing, and the totals and the one page show "Unknown". Such a contract is never "On track" and such an option is never "Lowest". Type 0 when the answer is none. The first line of the one page says whether the data is complete.
+
+**Rows are tied by name.** Actuals, variance notes, contracts and revisions find their budget line by its name, so you can sort them. A name that is not in the plan is reported. Do not insert or delete rows; clear the cells instead. The sheets are protected without a password so that a slip does not remove a formula.
+
 ![One page for management from the filled example: budget 391,708, forecast 392,337, the five largest variances with cause and reason, five contracts that need a decision soon, the whole-term cost of three hosting options, and three decisions requested.](images/one-page.png)
 
 ## Rules it applies, and when to override them
@@ -86,8 +90,10 @@ Every sheet has an empty copy with the same formulas, named "My contracts", "My 
 | Start by = end date - notice days - days needed to decide | The contract fixes notice to a month or quarter end: enter more notice days |
 | Prepare = the start date is 60 days away or less | Your purchasing cycle is slower: change the setting |
 | The current provider's increase applies from year 1, the new provider's quote is the year 1 price | The offer says otherwise: change "Increase already in year 1?" |
-| Parallel running is paid to the current provider at the renewed price | The extension has its own price: overwrite the cell |
+| Parallel running is paid to the current provider at the renewed price | The extension has its own price: overwrite "Cost of a parallel month" |
 | A late start is timing, not a saving | The service was cancelled: record it under Revisions |
+| Every closed month needs an actual amount; a blank is a missing invoice | Nothing was invoiced: type 0 |
+| Every difference needs an answer: does it last, is it still to pay? | No override: until then the forecast is unknown |
 | Cost decides between the options | The cheaper option weakens recovery, security or the exit terms: say so in the paper and choose on that ground |
 
 The [decision paper](https://github.com/UmutBecan/it-leadership-playbooks/raw/main/kits/budget-and-contracts/renewal-decision-paper-example.docx) shows how the figures become a request: the decision and its date, the cost of not deciding, four options with the reason for each, exit and data return, risks and approvals.
@@ -98,12 +104,14 @@ The [decision paper](https://github.com/UmutBecan/it-leadership-playbooks/raw/ma
 - Notice days are calendar days until the supplier must have the notice. Read the contract for the form and the address.
 - Only one renewal is applied per contract. After it, enter the new end date and the next price change.
 - Prices and quantities are averages for the period. What they do not explain is shown as "Not explained", not hidden.
-- The workbook holds up to 30 contracts and 25 budget lines, and compares up to 5 years. The script has no row limit and compares up to 10 years.
+- The workbook holds up to 30 contracts and 25 budget lines, and compares up to 5 years. Entries below a Total row are not added up, and the Read me sheet counts them. The one page shows one contract's renewal options. The script has no row limit and compares up to 10 years.
 - Recalculated in Excel for Windows. Not tested in LibreOffice or Google Sheets.
 
 ## How it was checked
 
 The workbook stores the results Excel calculated. `tests/test_budget_workbook.py` reads the input cells, calculates contracts, options, budget, variance and forecast again in Python and compares. The options and dates are also compared with the script.
+
+`tests/test_budget_blank_inputs.py` types cases into the empty sheets in a real Excel: it copies the whole example, compares the one page, then blanks each required input once and checks that the page no longer says the data is complete. It needs Windows, Excel and `KIT_EXCEL=1`; without them only its checks of the stored file run.
 
 Maintainers: the Office files are built from `build/example_data.py` with `build/build_kit.py` (openpyxl, python-docx, Windows with Excel). You do not need it to use the kit.
 
