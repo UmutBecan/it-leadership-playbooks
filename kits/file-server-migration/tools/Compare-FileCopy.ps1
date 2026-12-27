@@ -98,7 +98,7 @@ struct HandleData {
     public uint Attributes; public long Created; public long Accessed; public long Written;
     public uint Serial; public uint SizeHigh; public uint SizeLow; public uint Links; public uint IndexHigh; public uint IndexLow;
 }
-public struct Identity { public uint Serial; public ulong Index; public long Created; public string Final; }
+public struct Identity { public uint Serial; public ulong Index; public long Created; public uint Attributes; public string Final; }
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 static extern IntPtr FindFirstFileW(string path, out FindData data);
 [DllImport("kernel32.dll")]
@@ -118,15 +118,17 @@ public static bool IsLink(string path) {
     FindClose(handle);
     return (data.ReparseTag & 0x20000000) != 0;   // "name surrogate" bit: the item stands for another path
 }
-public static bool Identify(string path, out Identity id) {
+public static bool Identify(string path, out Identity id) { return Open(path, 0x02000000, out id); }         // links are followed
+public static bool IdentifyItself(string path, out Identity id) { return Open(path, 0x02200000, out id); }   // links are not followed
+static bool Open(string path, uint flags, out Identity id) {
     id = new Identity();
-    // No access right is requested, others may do anything meanwhile, and links are followed.
-    IntPtr handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+    // No access right is requested, and others may do anything meanwhile.
+    IntPtr handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3, flags, IntPtr.Zero);
     if (handle == new IntPtr(-1)) return false;
     try {
         HandleData data;
         if (!GetFileInformationByHandle(handle, out data) || data.Serial == 0) return false;
-        id.Serial = data.Serial; id.Index = ((ulong)data.IndexHigh << 32) | data.IndexLow; id.Created = data.Created;
+        id.Serial = data.Serial; id.Index = ((ulong)data.IndexHigh << 32) | data.IndexLow; id.Created = data.Created; id.Attributes = data.Attributes;
         System.Text.StringBuilder text = new System.Text.StringBuilder(32768);
         uint length = GetFinalPathNameByHandleW(handle, text, 32768, 0);
         id.Final = length > 0 && length < 32768 ? text.ToString() : "";
@@ -244,6 +246,9 @@ if ((Test-Inside $outPlain $sourcePlain) -or (Test-Inside $outPlain $targetPlain
 $sourceChain = Get-FolderChain ($sourceRoot + '\')
 $targetChain = Get-FolderChain ($targetRoot + '\')
 $bothLocal = $sourceChain.ToVolumeRoot -and $targetChain.ToVolumeRoot
+# A drive letter can stand for a share too, so look at the resolved paths as well.
+$onShare = $sourcePlain.StartsWith('\\') -or $targetPlain.StartsWith('\\') -or
+    @($sourceChain.Ids[0], $targetChain.Ids[0] | Where-Object { $_ -and $_.Final -like '\\[?]\UNC\*' }).Count -gt 0
 $rootsAre = Compare-Identity $sourceChain.Ids[0] $targetChain.Ids[0] $bothLocal
 if ($rootsAre -ceq 'same') {
     Stop-Input 'Source and Target are the same folder, reached by two paths (same volume serial number and folder number). A disk clone with the same serial number also looks like this.'
@@ -304,6 +309,7 @@ $unchecked = New-Object 'Collections.Generic.List[string]'     # first few items
 $uncheckedCount = 0
 $excluded = New-Object 'Collections.Generic.List[string]'      # first few items excluded on purpose
 $excludedCount = 0
+$excludedFolders = $false
 $differenceCount = 0
 $permissionCount = 0
 
@@ -528,6 +534,33 @@ function Compare-Permissions([string]$Relative, $SourceItem, $TargetItem) {
     catch { Add-PermissionRow $Relative 'PermissionsUnreadable' $null '' '' "${side}: $(Get-Reason $_)" }
 }
 
+function Get-RealRoot($Chain) {
+    # Windows reads the permissions of a junction from the junction itself, not from the folder it leads to.
+    # Returns the resolved folder, or throws when it is not proven to be the one whose files are compared.
+    $followed = $Chain.Ids[0]
+    if ($null -eq $followed -or -not $followed.Final) { throw 'the path of the top folder could not be resolved, so its permissions were not compared' }
+    $path = $followed.Final.TrimEnd('\') + '\'
+    $itself = New-Object FileCopyCheck.Native+Identity
+    if (-not [FileCopyCheck.Native]::IdentifyItself($path, [ref]$itself)) { throw 'the top folder could not be opened to read its permissions' }
+    $same = Compare-Identity $itself $followed
+    # Without folder numbers, a folder that is no reparse point is still certain to be no link.
+    if ($same -ceq 'same' -or ($same -ceq 'unknown' -and -not ($itself.Attributes -band 0x400))) {
+        return New-Object IO.DirectoryInfo($path)
+    }
+    throw 'the resolved path of the top folder is still a link, so its permissions were not compared'
+}
+
+function Compare-RootPermissions {
+    $side = 'source'
+    try {
+        $sourceItem = Get-RealRoot $sourceChain
+        $side = 'target'
+        $targetItem = Get-RealRoot $targetChain
+    }
+    catch { Add-PermissionRow '.' 'PermissionsUnreadable' $null '' '' "${side}: $(Get-Reason $_)"; return }
+    Compare-Permissions '.' $sourceItem $targetItem
+}
+
 # ---------- Comparison ----------
 
 $totals = @{ SourceFiles = 0; SourceBytes = [long]0; SourceFolders = 0; TargetFiles = 0; TargetBytes = [long]0; TargetFolders = 0 }
@@ -578,7 +611,7 @@ function Compare-Trees {
     if ($rootsAre -ceq 'unknown') {
         Add-Difference '.' 'IdentityUnknown' $null $null 'could not find out whether Source and Target are two different folders or one folder reached by two paths'
     }
-    if ($Permissions) { Compare-Permissions '.' (New-Object IO.DirectoryInfo($sourceRoot + '\')) (New-Object IO.DirectoryInfo($targetRoot + '\')) }
+    if ($Permissions) { Compare-RootPermissions }
 
     while ($folders.Count -gt 0) {
         $folder, $inSource, $inTarget = $folders.Pop()
@@ -598,10 +631,13 @@ function Compare-Trees {
         $below = New-Object 'Collections.Generic.List[object]'
         foreach ($name in $sorted) {
             $relative = Join-Name $folder $name
-            if ($exclusions.Count -and (Test-Excluded $relative $name)) { continue }
             $a = $null; $b = $null
             if ($inSource -and $old.ContainsKey($name)) { $a = $old[$name] }
             if ($inTarget -and $new.ContainsKey($name)) { $b = $new[$name] }
+            if ($exclusions.Count -and (Test-Excluded $relative $name)) {
+                if ($a -is [IO.DirectoryInfo] -or $b -is [IO.DirectoryInfo]) { $script:excludedFolders = $true }
+                continue
+            }
 
             $isLink = $false
             try {
@@ -706,6 +742,7 @@ function Get-SignOff {
     else { '- Permissions and owners.' }
     '- Alternate data streams, file attributes, folder times, creation times, short names, hard links, quotas.'
     '- Upper and lower case of names. "Plan.txt" and "PLAN.TXT" count as the same name.'
+    if ($onShare) { '- Items that a network share hides from this account (access-based enumeration).' }
     if (-not $CopyStarted) { '- Whether a difference is a change made on the source after the copy (no -CopyStarted given).' }
     if ($exclusions.Count) {
         '- Items excluded on purpose, with everything below them:'
@@ -760,7 +797,9 @@ try {
     else { $exitCode = 0; $verdict = 'MATCH for the checks requested' }
     if (-not $HashAll) { $verdict += $(if ($HashSample) { ' (content: sample only)' } else { ' (content was NOT checked)' }) }
 
-    if ($excludedCount) { $verdict += " ($excludedCount items excluded)" }
+    # A folder counts once, whatever it holds, so the number alone would say too little.
+    if ($excludedFolders) { $verdict += " ($excludedCount names excluded; excluded folders with everything below them)" }
+    elseif ($excludedCount) { $verdict += " ($excludedCount items excluded)" }
 
     # First finish the CSV files: a sign-off must not stand beside a list that was cut off, for example by a full disk.
     foreach ($file in $differencesFile, $permissionsFile) { if ($file) { $file.Dispose() } }

@@ -28,3 +28,6 @@ jobs:
       - name: Compare-FileCopy folder identity tests (Windows PowerShell 5.1)
         shell: powershell
         run: .\kits\file-server-migration\tests\Test-FolderIdentity.ps1 -WorkDir $env:RUNNER_TEMP
+      - name: Compare-FileCopy linked top folder tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\kits\file-server-migration\tests\Test-LinkedRoot.ps1 -WorkDir $env:RUNNER_TEMP
