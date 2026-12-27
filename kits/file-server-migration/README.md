@@ -108,7 +108,7 @@ If there is no `signoff.md`, the run did not finish. PowerShell itself rejects a
 | Kind | Meaning |
 |---|---|
 | `Missing`, `Extra` | Only on the source, only on the target. A missing folder is listed with every file below it. |
-| `SizeDiffers`, `TimeDiffers`, `ContentDiffers`, `TypeDiffers` | In both trees, but not the same. Times may differ by 2 seconds, because some file systems store them that way. |
+| `SizeDiffers`, `TimeDiffers`, `ContentDiffers`, `TypeDiffers` | In both trees, but not the same. Times may differ by 2 seconds, because some file systems store them that way. For `TypeDiffers` (a file on one side, a folder on the other), what the folder holds is not listed. |
 | `ChangedSinceCopy` | Written or created on the source after `-CopyStarted`. |
 | `EntryMissing`, `EntryExtra`, `OwnerDiffers`, `InheritanceDiffers` | Permission differences, in `permissions.csv`. For the top folder, entries inherited from above are compared too, because they decide access for everything below. If the top folder is a junction, the folder it leads to is compared, not the junction. |
 | `AccountUnknown` | An owner or explicit entry on the target names an account that does not resolve here: a deleted account, or a local group of the old server, which means nothing on the new one. Listed even when the source has the same entry. |
