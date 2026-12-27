@@ -79,10 +79,11 @@ class Recovery(unittest.TestCase):
         self.assertIn("open for: vm-100123, vm-100124", check("Copy vm-100123 failed", "Copy vm-100124 failed")[1])
 
     def test_negated_report_that_arrives(self):
-        beats = [msg(datetime(2026, 1, 1, 7, tzinfo=TZ) + timedelta(days=i), "nightly report") for i in range(69)]
-        r = run(beats[:-1] + [msg("2026-03-10T07:00", "nightly report could not be created")], [exp(subject="nightly report*")])
-        self.assertEqual((r["code"], len(r["unclear"])), (2, 1))
-
+        beats = [msg(datetime(2026, 1, 1, 7, tzinfo=TZ) + timedelta(days=i), "nightly report: completed") for i in range(69)]
+        e = [exp(subject="nightly report*", arrival_is_enough="")]
+        self.assertEqual(run(beats, e)["code"], 0)
+        r = run(beats[:-1] + [msg("2026-03-10T07:00", "nightly report could not be created")], e)
+        self.assertEqual((r["code"], [g["last"].subject for g in r["yourself"]]), (2, ["nightly report could not be created"]))
 
     def test_blank_keeps_the_next_word(self):
         self.assertEqual(d.Pattern("hata*lar*").blank("hatalar srv-01 x"), "srv-01 x")

@@ -1,6 +1,6 @@
-name,sender_pattern,subject_pattern,schedule,day,time,grace_hours,owner,min_size_kb,min_attachment_kb
-Nightly database backup,backup@example.com,Nightly database backup report*,daily,,06:00,1,Infrastructure lead,,
-Offsite copy,backup@example.com,Offsite copy report*,weekdays,,07:00,1,Infrastructure lead,,
-Firewall configuration backup,fw-01@example.com,Weekly configuration backup*,weekly,mon,03:00,12,Network engineer,100,
-Licence usage report,licences@example.com,Monthly licence usage report,monthly,last,18:00,24,Service desk lead,,
-UPS self-test,ups@example.com,self-test*,monthly,1,09:00,24,Facilities contact,,
+name,sender_pattern,subject_pattern,schedule,day,time,grace_hours,owner,min_size_kb,min_attachment_kb,arrival_is_enough
+Nightly database backup,backup@example.com,Nightly database backup report*,daily,,06:00,1,Infrastructure lead,,,
+Offsite copy,backup@example.com,Offsite copy report*,weekdays,,07:00,1,Infrastructure lead,,,
+Firewall configuration backup,fw-01@example.com,Weekly configuration backup*,weekly,mon,03:00,12,Network engineer,100,,yes
+Licence usage report,licences@example.com,Monthly licence usage report,monthly,last,18:00,24,Service desk lead,,,yes
+UPS self-test,ups@example.com,self-test*,monthly,1,09:00,24,Facilities contact,,,

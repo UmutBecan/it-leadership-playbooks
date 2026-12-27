@@ -12,6 +12,7 @@ Write a name in the owner column, not a team. The roles below are examples.
 | Every STOPPED, MISSED or NEVER SEEN report has a ticket. **tool** | Report owner in `expected.csv` | Ticket number next to the item | Look at the job itself, not at the mailbox. Job ran: repair the mail path. Job did not run: run it, then find out when it last did |
 | SMALL reports opened and compared with the day before. **tool** | Report owner | Note in the ticket: what was left out | Treat it as a failed backup until the content is explained |
 | Each group under **Act today** has a person, not each message. **tool** | Person on duty | Ticket per group, with the count | Still open on day 3: the service owner decides: fix, accept until a date, or change the alert |
+| **Read yourself**: every group opened, then named in `rules.csv` or `expected.csv`, or given a ticket. **tool** for the list | Person on duty | An empty list, or a note per group | The list grows for a week: nobody reads it. Take one hour and name the harmless mail |
 | NOT PROVEN lines cleared or accepted. **tool** | Person on duty | Reason written in the daily file | Export was old or too short: export again. Do not write "all good" on a day with exit code 2 |
 
 ## Every week, Monday
@@ -23,7 +24,7 @@ Write a name in the owner column, not a team. The roles below are examples.
 | Weekly configuration backups arrived, for every device in the inventory. **tool** for the arrival | Network engineer | File list compared with the inventory | Take a manual copy the same day. A new device missing from the list gets a row in `expected.csv` |
 | **Still open, quiet**: each item is confirmed as solved by looking at the system. **tool** for the list | Service owner | Note in the ticket: who looked, and when | Reopen it under Act today. No news is not a recovery |
 | **Repeated noise**: the largest group is fixed or its alert is changed | Service owner | Change record, or a new row in `rules.csv` | The same group on top three weeks running goes to the monthly review |
-| Unclassified messages looked through (`--markdown` or `--csv`). **tool** | Person on duty | New rows in `rules.csv` | A failure found here means a rule was missing: add it the same day |
+| New `info` rows in `rules.csv` read by a second person. **tool** for the suggested lines | Service owner | The changed file, with a date | A row that hides a failure: remove it, and add the wording to an `alert` row the same day |
 
 ## Every month, first week
 

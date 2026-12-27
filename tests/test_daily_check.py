@@ -31,8 +31,9 @@ def msg(when, subject, sender="Monitor <monitor@example.com>", size=5000, **kw):
 
 
 def exp(schedule="daily", day="", time="", grace="0", name="Report", subject="report*", **kw):
+    # Bare subjects such as "report" state nothing about the result; these tests are about arrival only.
     row = dict(name=name, sender_pattern="", subject_pattern=subject, schedule=schedule, day=day, time=time,
-               grace_hours=grace, owner="Lead", **kw)
+               grace_hours=grace, owner="Lead", arrival_is_enough=kw.pop("arrival_is_enough", "yes"), **kw)
     return d.Expected(row, 2)
 
 
@@ -217,7 +218,8 @@ class Alerts(unittest.TestCase):
     def test_no_rule_is_never_solved(self):
         r = run([msg("2026-03-09T10:00", "Suspicious login for user"), msg("2026-03-09T12:00", "Resolved: login for user")])
         self.assertEqual(r["problems"][0]["text"], "recovery not known (no recovery rule)")
-        self.assertNotIn("solved", d.as_text(r).replace("Resolved", ""))
+        self.assertNotIn("solved", d.as_text(r).lower().replace("resolved", ""))
+        self.assertEqual([g["count"] for g in r["yourself"]], [1])      # "Resolved" about nothing that was a problem here
         self.assertEqual(r["code"], 1)
         r = run([msg("2026-03-01T10:00", "Suspicious login"), msg("2026-03-10T07:00", "x")], [exp(subject="x", schedule="monthly")])
         self.assertEqual(r["code"], 2)      # quiet is not the same as recovered
@@ -235,8 +237,9 @@ class Alerts(unittest.TestCase):
 
     def test_unclassified_is_counted(self):
         r = run([msg("2026-03-09T10:00", "Lunch menu"), msg("2026-03-09T11:00", "Lunch menu 2")])
-        self.assertEqual(r["classes"]["unclassified"], 2)
-        self.assertIn("2 unclassified", d.as_text(r))
+        self.assertEqual((r["to_read"], r["code"]), (2, 2))
+        self.assertIn("2 to read yourself", d.as_text(r))
+        self.assertIn("READ YOURSELF", d.as_text(r))
         self.assertIn("Lunch menu", d.as_markdown(r))
 
 
