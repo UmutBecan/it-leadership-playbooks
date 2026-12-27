@@ -1,0 +1,115 @@
+# Patch report for Windows and Linux servers: what is behind, what waits for a restart, what sent no report
+
+Which servers are behind, which wait for a restart, and which sent no report at all? The third question is the one most patch reports leave out, and it makes their percentage too good.
+
+Two small collectors read one host each. One report tool compares the results with your server list and your limits. An unknown never counts as good.
+
+```
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/patch-evidence
+python tools/patch_report.py example/evidence --servers example/servers.csv --policy example/policy.csv --previous example/previous-result.csv --date 2026-12-27 --out-dir example/report
+```
+
+Output for the ten invented servers in [`example/`](example/):
+
+```
+2 of 10 expected servers are proven compliant (20%); 4 need work, 3 are unknown, 1 has a valid exception.
+
+  compliant              2     20%
+  behind                 3     30%
+  restart needed         1     10%
+  could not check        1     10%
+  NO REPORT RECEIVED     1     10%
+  old report             1     10%
+  exception              1     10%
+
+written: example/report/patch-report-2026-12-27.md, .html, .csv
+```
+
+The full report for this example: [Markdown](example/report/patch-report-2026-12-27.md), [HTML](example/report/patch-report-2026-12-27.html) (one file, prints on A4), [CSV](example/report/patch-report-2026-12-27.csv). It lists the decisions needed, the actions per owner with due dates, expired exceptions, what was not proven, the change since the last report, and every host.
+
+> **Keep the evidence folder and the report internal.** The merged list shows which servers are weak and why. Limit who can read it, and do not attach it to tickets or mail that leave the company.
+
+## What it does not prove
+
+- **That your minimum revision is current.** You type it into `policy.csv` each month from the vendor's release page.
+- **Linux updates outside the package sources of the host**, for example a source that was removed, or updates that need a subscription. Only sources that mark security updates (Debian, Ubuntu) count as security; updates from other sources appear as "other updates".
+- **Applications with their own updater**, containers inside a host, firmware and network devices.
+- **That an update works.** Check the service after the restart.
+- **How long a server has really been open.** "Open for" counts from the first report that showed it, not from the day the update came out.
+
+## 1. Collect
+
+The collectors read only. They install nothing, start no update scan, refresh no package list and restart nothing.
+
+**Debian and Ubuntu**, over SSH, with nothing copied to the server:
+
+```
+ssh root@server1 'sh -s' < tools/patch-evidence.sh > evidence/server1.csv
+```
+
+Use a Linux, macOS or Git Bash shell for this; PowerShell has no `<`. With sudo: `ssh server1 'sudo -n sh -s' < tools/patch-evidence.sh > evidence/server1.csv`. A normal user works too, but cannot see which services of other users still run replaced libraries, so the host is reported as "could not check".
+
+**Windows** (Windows PowerShell 5.1), on the host, or remotely if PowerShell remoting is already in use:
+
+```
+.\Get-PatchEvidence.ps1 -OutDir C:\Evidence\patch
+Invoke-Command -ComputerName server1 -FilePath .\Get-PatchEvidence.ps1 | Set-Content evidence\server1.csv -Encoding UTF8
+```
+
+Both print the same columns: `host, collected_utc, collector, check, result, value, detail`. The result is `read`, `yes`, `no`, `not applicable` or `could not check`; the last two carry a reason. Exit codes: 0 everything read, 2 something could not be read, 3 the collector could not work.
+
+| Question | Windows | Debian and Ubuntu |
+|---|---|---|
+| Is it current? | Build and revision | Pending security updates, from a simulated upgrade; held packages count |
+| Can "no updates" be trusted? | The minimum in your policy | Age of the package lists, and the publisher's date in the security list |
+| Does it wait for a restart? | Component servicing, Windows Update, computer name, domain join | Running kernel against the newest installed one, restart-required flag, services on replaced files |
+| Shown, not judged | Last update without Defender definitions, Store apps and driver downloads; pending file renames | Last package change, other updates |
+
+A container has no kernel of its own. Its kernel is "not applicable"; put the host on the list as well.
+
+## 2. Describe what you expect
+
+Copy the two example files and replace the content.
+
+`servers.csv`: one row per expected host. The name column can be `name`, `ComputerName`, `Hostname`, `DNSHostName`, `VM` or `Server`. Optional: `owner`, `criticality` (critical, high, medium, low), `exception_reason`, `exception_expires`. An exception needs both a reason and an end date.
+
+`policy.csv`: your limits.
+
+| Setting | Meaning |
+|---|---|
+| `minimum_revision` | Lowest accepted revision for a build, for example `windows 20348`. `effective_date` starts the clock for the due date |
+| `support_ends` | Last day with security updates, for example `debian 12`. Needed for each Linux release, optional for Windows |
+| `max_package_list_age_days` | Older package lists do not prove "no updates" |
+| `max_report_age_days` | Older evidence becomes "old report" |
+| `max_days_pending_security`, `max_days_pending_restart`, `days_to_send_report` | Time allowed; they set the due dates |
+| `check_old_libraries` | `no` shows services on replaced files without judging them; the report says so |
+
+A build or release that is missing from the policy is "could not check", not compliant. Semicolon CSV files from Excel work.
+
+## 3. Report
+
+```
+python tools/patch_report.py evidence --servers servers.csv --policy policy.csv --previous patch-report-2026-11-27.csv --out-dir reports
+```
+
+Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous` file of the next month and gives fixed, new and still open.
+
+How a status is decided:
+
+- **Compliant** needs a current report in which every judged value was read and passed. The percentage is compliant hosts divided by *expected* hosts, rounded down.
+- A known problem comes before an unknown one: **behind**, then **restart needed**, then **could not check**. The time limits set the due date only; a host inside its time limit is still not compliant.
+- A valid **exception** covers "behind" and "restart needed". It does not cover a missing or unreadable report. After its end date the host counts as behind.
+- Hosts that send a report but are not on the server list are shown, but not counted.
+- If a host has several reports, the newest one is used and the report says so.
+
+Exit codes: 0 every expected host is compliant or has a valid exception, 1 at least one is behind or waits for a restart, 2 only unknown or missing results, 3 input error.
+
+## Tested, and not tested
+
+- Report tool, shell collector and PowerShell collector have automated tests with invented data (`python -m unittest discover -s tests` from the repository root). The PowerShell tests run on Windows only.
+- The Windows collector was run on one Windows 11 PC with a Turkish display language, as a normal user. It was not run on Windows Server.
+- The shell collector was tested with fixture folders and a stub `apt-get`.
+- Not tested: Server Core, hosts managed by WSUS, rollout by group policy.
+
+Related: [patch management playbook](../../playbooks/patch-management.md), [audit readiness](../../playbooks/audit-readiness.md). License: [MIT](../../LICENSE-CODE) for the tools.

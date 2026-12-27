@@ -1,0 +1,12 @@
+# Example: invented hosts and teams. Dates are YYYY-MM-DD. An exception needs a reason and an end date.
+name,owner,criticality,exception_reason,exception_expires
+dc-01,Infrastructure,critical,,
+file-01,Infrastructure,high,,
+erp-01,Business applications,critical,Vendor tests the update until January,2027-01-20
+scan-01,Business applications,medium,Scanner driver does not support the update,2026-12-15
+web-01,Web team,high,,
+web-02,Web team,high,,
+db-01,Web team,critical,,
+mon-01,Infrastructure,medium,,
+print-01,Infrastructure,low,,
+backup-01,Infrastructure,high,,

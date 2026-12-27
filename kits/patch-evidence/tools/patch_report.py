@@ -1,0 +1,976 @@
+#!/usr/bin/env python3
+"""Merge patch evidence from many hosts into one report.
+
+Answers: which servers are behind, which wait for a restart, and which sent no
+report at all? Standard library only (Python 3.10+).
+
+    python patch_report.py evidence/ --servers servers.csv --policy policy.csv \\
+        --previous patch-report-2026-11-27.csv --out-dir reports
+
+Writes patch-report-DATE.md, .html and .csv. The compliance percentage is
+"proven compliant" divided by "expected": a host that is missing, old or not
+readable never raises it.
+
+Exit codes: 0 compliant, 1 not compliant, 2 could not check or missing reports,
+3 input or usage error. If both 1 and 2 apply, the code is 1.
+"""
+import argparse
+import csv
+import html
+import io
+import re
+import sys
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+
+OK, BEHIND, RESTART, UNKNOWN = "compliant", "behind", "restart needed", "could not check"
+MISSING, OLD, EXCEPTION = "NO REPORT RECEIVED", "old report", "exception"
+STATUSES = (BEHIND, RESTART, UNKNOWN, MISSING, OLD, EXCEPTION, OK)
+FAILED = (BEHIND, RESTART)
+UNPROVEN = (UNKNOWN, MISSING, OLD)
+MEANING = {
+    BEHIND: "An update is missing, support has ended, or an exception has expired",
+    RESTART: "Updates are installed but not active until a restart",
+    UNKNOWN: "A report arrived, but a needed value could not be read",
+    MISSING: "Expected, but nothing arrived",
+    OLD: "The last report is too old to count",
+    EXCEPTION: "Not compliant, accepted until a date",
+    OK: "Proven by a current report",
+}
+SHAPE = {BEHIND: "\u25b2", RESTART: "\u25a0", UNKNOWN: "\u25c6", MISSING: "\u25cb",
+         OLD: "\u25d4", EXCEPTION: "\u25a1", OK: "\u25cf"}
+INPUT_ERROR = 3
+EVIDENCE_COLUMNS = ("host", "collected_utc", "check", "result", "value", "detail")
+NAME_COLUMNS = ("name", "computername", "hostname", "dnshostname", "vm", "server", "host")
+NUMBER_SETTINGS = ("max_package_list_age_days", "max_days_pending_security",
+                   "max_days_pending_restart", "max_report_age_days", "days_to_send_report")
+RESULT_COLUMNS = ("report_date", "host", "expected", "status", "reason", "owner", "criticality", "system",
+                  "collected_utc", "last_start", "last_update", "status_since", "open_since", "due",
+                  "next_step", "exception_reason", "exception_expires")
+RESTART_SIGNALS = {
+    "windows": {"restart_component_servicing": "component servicing", "restart_windows_update": "Windows Update",
+                "restart_computer_rename": "computer name change", "restart_domain_join": "domain join"},
+    "linux": {"restart_kernel": "kernel", "restart_flag": "restart-required flag",
+              "restart_old_libraries": "services on replaced files"},
+}
+LABEL = {"os_release": "OS release", "os_revision": "OS revision", "package_lists_updated": "age of the package lists",
+         "security_list_date": "security package list", "pending_updates": "pending updates",
+         "pending_security_updates": "pending security updates", "last_update": "last update",
+         "last_start": "last start", "restart_file_rename": "pending file renames"}
+for _signals in RESTART_SIGNALS.values():
+    LABEL.update({k: f"restart signal: {v}" for k, v in _signals.items()})
+
+
+class ReportError(Exception):
+    """Bad input (shown to the user, not a crash)."""
+
+
+@dataclass
+class Server:
+    name: str
+    owner: str = ""
+    criticality: str = ""
+    exception_reason: str = ""
+    exception_expires: date | None = None
+
+
+@dataclass
+class Policy:
+    numbers: dict
+    minimum: dict           # "windows 20348" -> (revision, effective date or None)
+    support_ends: dict      # "debian 12" -> date
+    old_libraries: bool = True
+
+
+@dataclass
+class Evidence:
+    host: str
+    collected: datetime
+    checks: dict            # check -> (result, value, detail)
+    source: str
+
+
+@dataclass
+class Row:
+    server: Server
+    status: str
+    reasons: list
+    unknown: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    evidence: Evidence | None = None
+    since: date | None = None        # in this status since
+    open_since: date | None = None   # not compliant since
+    due: date | None = None
+    due_from: date | None = None
+    step: str = ""
+    expired: bool = False
+    expected: bool = True
+
+    @property
+    def reason(self):
+        return "; ".join(self.reasons)
+
+    def value(self, check):
+        result, value, _ = (self.evidence.checks if self.evidence else {}).get(check, ("", "", ""))
+        return value if result == "read" else ""
+
+    @property
+    def system(self):
+        name, rev = self.value("os_name") or self.value("os_release"), self.value("os_revision")
+        return f"{name}, revision {rev}" if name and rev else name
+
+
+# --- Reading the input ---
+
+def decode(data):
+    """PowerShell 5.1 redirection writes UTF-16; everything else is UTF-8."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def read_table(path, needed, what):
+    try:
+        text = decode(Path(path).read_bytes())
+    except OSError as e:
+        raise ReportError(f"{what}: {e.strerror}: {path}")
+    first = next((x for x in text.splitlines() if x.strip() and not x.startswith("#")), "")
+    # Excel writes semicolons in many European language settings.
+    delimiter = ";" if first.count(";") > first.count(",") else ","
+    try:
+        table = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=delimiter, strict=True)]
+    except csv.Error as e:
+        raise ReportError(f"{what}: not a valid CSV file: {e}")
+    table = [r for r in table if any(r) and not r[0].startswith("#")]
+    head = [n.lower() for n in table[0]] if table else []
+    missing = [c for c in needed if c not in head]
+    if missing:
+        raise ReportError(f"{what}: missing column: {', '.join(missing)}")
+    rows = []
+    for n, r in enumerate(table[1:], 1):
+        if any(r[len(head):]):
+            raise ReportError(f"{what}: row {n} has more cells than the header")
+        rows.append(dict(zip(head, r + [""] * (len(head) - len(r)))))
+    return rows
+
+
+def parse_date(text, what):
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ReportError(f"{what}: write dates as YYYY-MM-DD, got {text!r}")
+
+
+def parse_utc(text):
+    try:
+        d = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def key(name):
+    return name.strip().rstrip(".").casefold()
+
+
+def read_servers(path):
+    rows = read_table(path, (), "servers")
+    if not rows:
+        raise ReportError("servers: the list is empty, so there is nothing to report on")
+    col = next((c for c in NAME_COLUMNS if c in rows[0]), None)
+    if not col:
+        raise ReportError("servers: no name column; use one of: " + ", ".join(NAME_COLUMNS))
+    out, seen = [], set()
+    for n, r in enumerate(rows, 1):
+        where, name = f"servers: row {n}", r[col]
+        if not name:
+            raise ReportError(f"{where}: the name is empty")
+        if key(name) in seen:
+            raise ReportError(f"{where}: {name} is listed twice")
+        seen.add(key(name))
+        why, until = r.get("exception_reason", ""), r.get("exception_expires", "")
+        if bool(why) != bool(until):
+            raise ReportError(f"{where}: an exception needs both a reason and an expiry date ({name})")
+        out.append(Server(name, r.get("owner", ""), r.get("criticality", ""), why,
+                          parse_date(until, where) if until else None))
+    return out
+
+
+def read_policy(path):
+    numbers, minimum, ends, old = {}, {}, {}, True
+    seen = set()
+    for n, r in enumerate(read_table(path, ("setting", "applies_to", "value"), "policy"), 1):
+        where, setting, value = f"policy: row {n}", r["setting"].lower(), r["value"]
+        release = " ".join(r["applies_to"].lower().split())
+        if (setting, release) in seen:
+            raise ReportError(f"{where}: {setting} {release} is set twice")
+        seen.add((setting, release))
+        if setting in NUMBER_SETTINGS:
+            if not re.fullmatch(r"[0-9]{1,4}", value):
+                raise ReportError(f"{where}: {setting} must be a whole number of days, got {value!r}")
+            numbers[setting] = int(value)
+        elif setting == "minimum_revision":
+            if not re.fullmatch(r"windows [0-9]+", release) or not re.fullmatch(r"[0-9]{1,9}", value):
+                raise ReportError(f"{where}: minimum_revision needs applies_to like 'windows 20348' and a whole number")
+            eff = r.get("effective_date", "")
+            minimum[release] = (int(value), parse_date(eff, where) if eff else None)
+        elif setting == "support_ends":
+            if not release:
+                raise ReportError(f"{where}: support_ends needs applies_to, for example 'debian 12'")
+            ends[release] = parse_date(value, where)
+        elif setting == "check_old_libraries":
+            if value.lower() not in ("yes", "no"):
+                raise ReportError(f"{where}: check_old_libraries must be yes or no")
+            old = value.lower() == "yes"
+        else:
+            raise ReportError(f"{where}: unknown setting {setting!r}")
+    missing = [s for s in NUMBER_SETTINGS if s not in numbers]
+    if missing:
+        raise ReportError("policy: missing setting: " + ", ".join(missing))
+    return Policy(numbers, minimum, ends, old)
+
+
+def read_evidence(path):
+    """One file can hold several hosts. Raises ReportError for a file that cannot be used."""
+    rows = read_table(path, EVIDENCE_COLUMNS, Path(path).name)
+    if not rows:
+        raise ReportError(f"{Path(path).name}: the file is empty")
+    found = {}
+    for n, r in enumerate(rows, 1):
+        at = parse_utc(r["collected_utc"])
+        if not r["host"] or not at:
+            raise ReportError(f"{Path(path).name}: row {n}: host or collection time is missing")
+        e = found.setdefault((key(r["host"]), at), Evidence(r["host"], at, {}, Path(path).name))
+        got = (r["result"].lower(), r["value"], r["detail"])
+        if e.checks.setdefault(r["check"], got) != got:
+            e.checks[r["check"]] = (UNKNOWN, "", "the report has two different answers")
+    return list(found.values())
+
+
+def read_evidence_dir(path):
+    folder = Path(path)
+    if not folder.is_dir():
+        raise ReportError(f"evidence: folder not found: {path}")
+    found, bad = [], []
+    for f in sorted(folder.glob("*.csv")):
+        try:
+            found += read_evidence(f)
+        except ReportError as e:
+            bad.append(str(e))
+    return found, bad
+
+
+def read_previous(path, today):
+    out = {}
+    for n, r in enumerate(read_table(path, RESULT_COLUMNS, "previous result"), 1):
+        where = f"previous result: row {n}"
+        if r["status"] not in STATUSES:
+            raise ReportError(f"{where}: unknown status {r['status']!r}")
+        r["report_date"] = parse_date(r["report_date"], where)
+        if r["report_date"] >= today:
+            raise ReportError(f"previous result: its date {r['report_date']} is not before the report date {today}")
+        for c in ("status_since", "open_since"):
+            r[c] = parse_date(r[c], where) if r[c] else None
+        if r["expected"] != "no":
+            out[key(r["host"])] = r
+    if not out:
+        raise ReportError("previous result: no hosts in the file")
+    return out
+
+
+# --- Matching and judging ---
+
+def match(servers, evidence):
+    """Newest evidence per server, evidence for hosts nobody expects, and warnings."""
+    by_name = {key(s.name): s for s in servers}
+    short = {}
+    for s in servers:
+        short.setdefault(key(s.name).split(".")[0], []).append(s)
+    groups, extra, warnings = {}, {}, []
+    for e in evidence:
+        s = by_name.get(key(e.host))
+        if not s:
+            # server1 and server1.example.org are the same host, two full names are not.
+            near = [x for x in short.get(key(e.host).split(".")[0], [])
+                    if "." not in key(e.host) or "." not in key(x.name)]
+            s = near[0] if len(near) == 1 else None
+        if s:
+            groups.setdefault(key(s.name), []).append(e)
+        else:
+            extra.setdefault(key(e.host), []).append(e)
+    def newest(found):
+        found.sort(key=lambda e: (e.collected, e.source))
+        last = found[-1]
+        if len(found) > 1:
+            tied = [e for e in found if e.collected == last.collected and e.checks != last.checks]
+            warnings.append(f"{last.host}: {len(found)} reports found; the newest one is used ({last.source}). "
+                            "Two machines with the same name would look like this too.")
+            if tied:
+                last = Evidence(last.host, last.collected, {}, last.source)
+        return last
+    return ({k: newest(v) for k, v in groups.items()},
+            [newest(v) for v in extra.values()], warnings)
+
+
+def judge(e, policy, now):
+    """Return (status, reasons, unknown, notes, due_from, step) from one report, without exceptions."""
+    today, limits = now.date(), policy.numbers
+    behind, restart, unknown, notes = [], [], [], []
+    behind_from, restart_from, step = None, None, "Install the missing updates, then send a new report"
+
+    def get(check, *accepted):
+        """The value (or the yes/no result); None and an entry in 'unknown' if it is not usable."""
+        result, value, detail = e.checks.get(check, (UNKNOWN, "", "not in the report"))
+        if result in accepted:
+            return value if result == "read" else result
+        why = detail or value or f"unexpected result {result!r}"
+        unknown.append(f"{LABEL.get(check, check)}: {why}")
+        return None
+
+    def when(check):
+        text = get(check, "read")
+        at = parse_utc(text) if text is not None else None
+        if text is not None and (at is None or at > now + timedelta(days=1)):
+            unknown.append(f"{LABEL.get(check, check)}: not a usable date: {text!r}")
+            return None
+        return at
+
+    def count(check):
+        text = get(check, "read")
+        if text is not None and not re.fullmatch(r"[0-9]{1,9}", text):
+            unknown.append(f"{LABEL.get(check, check)}: not a number: {text!r}")
+            return None
+        return None if text is None else int(text)
+
+    family = e.checks.get("os_family", ("", "", ""))[1].lower()
+    if family not in RESTART_SIGNALS:
+        return UNKNOWN, ["the report does not name a known system type"], [], notes, None, ""
+    release = get("os_release", "read")
+    release = release.lower() if release else None
+    ended = policy.support_ends.get(release)
+    if ended and ended < today:
+        behind.append(f"support for {release} ended on {ended}")
+        behind_from, step = ended, "Move to a supported release, or record an exception"
+
+    if family == "windows":
+        revision = count("os_revision")
+        if release and revision is not None:
+            if release not in policy.minimum:
+                unknown.append(f"no minimum revision for '{release}' in the policy")
+            elif revision < policy.minimum[release][0]:
+                need, effective = policy.minimum[release]
+                behind.append(f"revision {revision}, minimum is {need}")
+                behind_from = behind_from or effective
+    else:
+        if release and release not in policy.support_ends:
+            unknown.append(f"no support end date for '{release}' in the policy")
+        lists, security = when("package_lists_updated"), when("security_list_date")
+        limit = limits["max_package_list_age_days"]
+        if lists and (now - lists).days > limit:
+            unknown.append(f"package lists are {(now - lists).days} days old, limit {limit}: "
+                           "'no updates' is not proven")
+        # Publishers renew the security list at least weekly, so allow a week on top.
+        elif security and (now - security).days > limit + 7:
+            unknown.append(f"the security package list is from {security.date()}, although other lists are newer")
+        secure, pending = count("pending_security_updates"), count("pending_updates")
+        if secure:
+            names = e.checks["pending_security_updates"][2]
+            behind.append(f"{secure} security update{'s' * (secure > 1)} pending" + (f" ({names})" if names else ""))
+        if pending:
+            others = pending - (secure or 0)
+            if others > 0:
+                notes.append(f"{others} other update{'s' * (others > 1)} pending")
+
+    in_container = e.checks.get("container", ("", "", ""))[0] == "yes"
+    for check, name in RESTART_SIGNALS[family].items():
+        optional = check == "restart_old_libraries" and not policy.old_libraries
+        before = len(unknown)
+        accepted = ("yes", "no", "not applicable") if check == "restart_kernel" and in_container else ("yes", "no")
+        got = get(check, *accepted)
+        if optional:
+            if got != "no":
+                notes.append(f"{name}: " + ("yes, " + e.checks[check][2] if got else UNKNOWN) + " (not judged by the policy)")
+            del unknown[before:]
+        elif got == "yes":
+            detail = e.checks[check][2]
+            restart.append(f"{name}" + (f" ({detail})" if detail and family == "linux" else ""))
+    since = parse_utc(e.checks.get("restart_since", ("", "", ""))[1])
+    if since and since <= now:
+        restart_from = since.date()
+
+    # Shown, never decisive.
+    for check in ("last_update", "last_start"):
+        result, _, detail = e.checks.get(check, (UNKNOWN, "", "not in the report"))
+        if result != "read":
+            notes.append(f"{LABEL[check]}: {UNKNOWN}" + (f" ({detail})" if detail else ""))
+    if e.checks.get("restart_file_rename", ("", "", ""))[0] == "yes":
+        notes.append("pending file renames (often harmless, not judged)")
+
+    if behind:
+        reasons = list(behind)
+        if restart:
+            reasons.append("restart pending: " + ", ".join(restart))
+            if family == "windows":
+                step = "Restart first, then send a new report: installed updates may only be waiting"
+            elif step.startswith("Install"):
+                step = "Install the missing updates, restart, then send a new report"
+        return BEHIND, reasons, unknown, notes, behind_from, step
+    if restart:
+        only_services = all(x.startswith("services on") for x in restart)
+        step = ("Restart these services, then send a new report" if only_services
+                else "Restart in an agreed window, then send a new report")
+        return RESTART, ["restart pending: " + ", ".join(restart)], unknown, notes, restart_from, step
+    if unknown:
+        step = "Solve the reading problem, then send a new report"
+        if any("package list" in x for x in unknown):
+            step = "Refresh the package lists (apt-get update), then send a new report"
+        elif any("in the policy" in x for x in unknown):
+            step = "Add this release to policy.csv"
+        elif any("run as root" in x for x in unknown):
+            step = "Run the collector as root"
+        return UNKNOWN, list(unknown), [], notes, None, step
+    return OK, [], [], notes, None, ""
+
+
+def build_row(server, e, policy, now, before=None):
+    today, limits = now.date(), policy.numbers
+    row = Row(server, MISSING, ["no evidence file for this host"], evidence=e,
+              step="Run the collector on this host, or remove the host from the list if it is retired")
+    if e:
+        age = (now - e.collected).days
+        status, row.reasons, row.unknown, row.notes, row.due_from, row.step = judge(e, policy, now)
+        if e.collected > now + timedelta(days=1):
+            status, row.unknown, row.due_from = UNKNOWN, [], None
+            row.reasons = [f"collected in the future ({e.collected.date()})"]
+            row.step = "Check the clock of the host, then send a new report"
+        elif age > limits["max_report_age_days"]:
+            seen, status, row.unknown, row.due_from = status, OLD, [], None
+            row.reasons = [f"report is {age} days old, limit {limits['max_report_age_days']}; it said: {seen}"]
+            row.step = "Run the collector again"
+        row.status = status
+    until = server.exception_expires
+    if until and row.status in FAILED:
+        if until >= today:
+            row.status, row.due, row.step = EXCEPTION, until, "Finish the fix before the exception ends"
+        else:
+            row.reasons.insert(0, f"exception expired on {until}")
+            row.status, row.due_from, row.due = BEHIND, None, until
+            row.step = "Fix it now, or approve a new exception with a new end date"
+    row.expired = bool(until and until < today)
+
+    row.since = row.open_since = None if row.status == OK else today
+    if before and row.status != OK:
+        if before["status"] == row.status:
+            row.since = before["status_since"] or before["report_date"]
+            started = parse_utc(row.value("last_start"))
+            if row.status == RESTART and started and started.date() > before["report_date"]:
+                row.since = today   # it did restart; this is a new wait
+        if before["status"] != OK:
+            row.open_since = before["open_since"] or before["report_date"]
+    if row.status == OK or row.due:
+        return row
+    allowed = {BEHIND: "max_days_pending_security", RESTART: "max_days_pending_restart"}
+    start = min(x for x in (row.due_from, row.since) if x)
+    row.due = start + timedelta(days=limits[allowed.get(row.status, "days_to_send_report")])
+    return row
+
+
+@dataclass
+class Report:
+    today: date
+    rows: list
+    extra: list
+    policy: Policy
+    bad_files: list
+    warnings: list
+    previous: dict | None = None
+
+    def with_status(self, *statuses):
+        return [r for r in self.rows if r.status in statuses]
+
+    @property
+    def exit_code(self):
+        if self.with_status(*FAILED):
+            return 1
+        return 2 if self.with_status(*UNPROVEN) or self.bad_files else 0
+
+
+def build_report(servers, policy, evidence, bad_files, now, previous=None):
+    best, extra, warnings = match(servers, evidence)
+    rows = [build_row(s, best.get(key(s.name)), policy, now, (previous or {}).get(key(s.name))) for s in servers]
+    others = [build_row(Server(e.host), e, policy, now) for e in extra]
+    for r in others:
+        r.expected = False
+    order = {s: n for n, s in enumerate(STATUSES)}
+    rows.sort(key=lambda r: (order[r.status], rank(r), key(r.server.name)))
+    return Report(now.date(), rows, sorted(others, key=lambda r: key(r.server.name)), policy, bad_files,
+                  warnings, previous)
+
+
+# --- What the report says (shared by Markdown and HTML) ---
+
+def rank(row):
+    levels = ("critical", "high", "medium", "low")
+    c = row.server.criticality.lower()
+    return levels.index(c) if c in levels else len(levels)
+
+
+def percent(part, whole, floor=False):
+    """One decimal. The compliant share is rounded down, so 99.96 never becomes 100."""
+    tenths = part * 1000 // whole if floor else (part * 2000 + whole) // (2 * whole)
+    return f"{tenths // 10}.{tenths % 10}%" if tenths % 10 else f"{tenths // 10}%"
+
+
+def plural(n, one, many=None):
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def names(rows):
+    return ", ".join(r.server.name for r in rows)
+
+
+def lead(rep):
+    total, good = len(rep.rows), len(rep.with_status(OK))
+    bad, blind, exc = len(rep.with_status(*FAILED)), len(rep.with_status(*UNPROVEN)), len(rep.with_status(EXCEPTION))
+    text = f"{good} of {plural(total, 'expected server')} {'is' if good == 1 else 'are'} proven compliant ({percent(good, total, True)})"
+    rest = []
+    if bad:
+        rest.append(f"{bad} {'needs' if bad == 1 else 'need'} work")
+    if blind:
+        rest.append(f"{blind} {'is' if blind == 1 else 'are'} unknown")
+    if exc:
+        rest.append(f"{exc} {'has' if exc == 1 else 'have'} a valid exception")
+    return text + ("; " + ", ".join(rest) if rest else "") + "."
+
+
+def trend(rep):
+    if not rep.previous:
+        return ""
+    old = list(rep.previous.values())
+    good = sum(r["status"] == OK for r in old)
+    return (f"Last report ({old[0]['report_date']}): {good} of {len(old)} proven compliant "
+            f"({percent(good, len(old), True)}).")
+
+
+def count_table(rep):
+    total = len(rep.rows)
+    return [(s, len(rep.with_status(s)), percent(len(rep.with_status(s)), total, s == OK), MEANING[s])
+            for s in (OK, *STATUSES[:-1])]
+
+
+def overdue(row, today):
+    return row.status not in (OK, EXCEPTION) and row.due < today
+
+
+def due_text(row, today):
+    if row.status == OK:
+        return ""
+    if row.status == EXCEPTION:
+        return f"{row.due} (exception ends)"
+    return f"{row.due} (overdue)" if overdue(row, today) else str(row.due)
+
+
+def decisions(rep):
+    out = []
+    gone = [r for r in rep.rows if r.expired and r.status == BEHIND]
+    if gone:
+        out.append(f"Expired exceptions: fix now or approve a new end date? {names(gone)}")
+    late = [r for r in rep.with_status(*FAILED) if not r.expired and overdue(r, rep.today)]
+    if late:
+        out.append(f"Past the due date: approve a maintenance window? {names(late)}")
+    if rep.with_status(MISSING):
+        out.append(f"No report: still in service, and who makes the collector run? {names(rep.with_status(MISSING))}")
+    soon = [r for r in rep.with_status(EXCEPTION) if r.due <= rep.today + timedelta(days=30)]
+    if soon:
+        out.append(f"Exceptions that end within 30 days: will the fix be ready? {names(soon)}")
+    if rep.extra:
+        out.append(f"Reports from hosts that are not on the server list: add them? {names(rep.extra)}")
+    nobody = [r for r in rep.rows if not r.server.owner]
+    if nobody:
+        out.append(f"No owner recorded: who is responsible? {names(nobody)}")
+    return out
+
+
+def actions(rep):
+    """[(owner, rows)], the most urgent first in each group."""
+    groups = {}
+    for r in rep.with_status(*FAILED, *UNPROVEN):
+        groups.setdefault(r.server.owner or "No owner", []).append(r)
+    for rows in groups.values():
+        rows.sort(key=lambda r: (r.due, rank(r), key(r.server.name)))
+    return sorted(groups.items(), key=lambda g: (g[0] == "No owner", g[0].casefold()))
+
+
+def open_for(row, today):
+    days = (today - row.open_since).days
+    return "since this report" if days == 0 else plural(days, "day")
+
+
+def changes(rep):
+    """[(change, host, before, now, open for)] against the previous result, or None."""
+    if rep.previous is None:
+        return None
+    out, listed = [], set()
+    for r in rep.rows:
+        k = key(r.server.name)
+        listed.add(k)
+        before = rep.previous.get(k)
+        was = before["status"] if before else "not listed"
+        if r.status == OK:
+            if before is None:
+                out.append(("added", r.server.name, was, r.status, ""))
+            elif was != OK:
+                out.append(("fixed", r.server.name, was, r.status, ""))
+        elif r.status == EXCEPTION:
+            if was != EXCEPTION:
+                out.append(("exception added", r.server.name, was, r.status, open_for(r, rep.today)))
+        else:
+            change = {"not listed": "new", OK: "new", EXCEPTION: "exception ended"}.get(was, "still open")
+            out.append((change, r.server.name, was, r.status, open_for(r, rep.today)))
+    for k, before in rep.previous.items():
+        if k not in listed:
+            out.append(("removed from list", before["host"], before["status"], "not listed", ""))
+    order = ("new", "exception ended", "still open", "fixed", "exception added", "added", "removed from list")
+    return sorted(out, key=lambda c: (order.index(c[0]), key(c[1])))
+
+
+def change_summary(items):
+    count = {}
+    for c in items:
+        count[c[0]] = count.get(c[0], 0) + 1
+    return ", ".join(f"{count.get(k, 0)} {k}" for k in ("fixed", "new", "still open")) + "".join(
+        f", {count[k]} {k}" for k in ("exception ended", "exception added", "added", "removed from list") if k in count) + "."
+
+
+def unproven(rep):
+    out = []
+    for s, text in ((MISSING, "Nothing is known about"), (OLD, "Only an old report exists for"),
+                    (UNKNOWN, "A needed value could not be read on")):
+        if rep.with_status(s):
+            out.append(f"{text}: {names(rep.with_status(s))}.")
+    for r in rep.rows:
+        if r.unknown:
+            out.append(f"{r.server.name} is counted as {r.status}, and this is also unknown: {'; '.join(r.unknown)}.")
+    out += [f"Evidence file not usable: {x}." for x in rep.bad_files]
+    out += rep.warnings
+    if any(r.value("os_release").startswith("windows") for r in rep.rows):
+        out.append("Windows: the minimum revision comes from the policy file. This report does not check that it is current.")
+    if any(r.evidence and not r.value("os_release").startswith("windows") for r in rep.rows):
+        out.append("Linux: only updates from the package sources set up on each host are visible, "
+                   "and only sources that mark security updates are counted as security.")
+    if not rep.policy.old_libraries:
+        out.append("The policy does not judge services that still run replaced files.")
+    out.append("Applications outside the system's update service, firmware and network devices are not covered.")
+    return out
+
+
+def host_table(rep):
+    out = []
+    for r in rep.rows + rep.extra:
+        why = r.reason or "all checks passed"
+        if r.status == EXCEPTION:
+            why += f"; accepted because: {r.server.exception_reason}"
+        if r.expired and r.status != BEHIND:
+            why += f"; exception expired on {r.server.exception_expires}"
+        elif r.server.exception_expires and r.status == OK:
+            why += "; the exception is no longer needed"
+        if r.notes:
+            why += ". Also: " + "; ".join(r.notes)
+        if not r.expected:
+            why = "NOT ON THE SERVER LIST, not counted. " + why
+        out.append({"Host": r.server.name, "Status": r.status, "Why": why, "Due": due_text(r, rep.today),
+                    "System": r.system, "Owner": r.server.owner, "Criticality": r.server.criticality or "not set",
+                    "Last update": r.value("last_update")[:10], "Last start": r.value("last_start")[:10],
+                    "Report from": str(r.evidence.collected.date()) if r.evidence else ""})
+    return out
+
+
+INTERNAL = "Internal only. This list shows which servers are weak and why; limit who can open it."
+
+
+# --- Writers ---
+
+def cell(text):
+    """A CSV cell that a spreadsheet does not run as a formula."""
+    text = str(text or "")
+    return "'" + text if text[:1] in tuple("=+-@\t\r") else text
+
+
+def render_csv(rep):
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(RESULT_COLUMNS)
+    for r in rep.rows + rep.extra:
+        s = r.server
+        w.writerow([cell(x) for x in (
+            rep.today, s.name, "yes" if r.expected else "no", r.status, r.reason, s.owner, s.criticality, r.system,
+            r.evidence.collected.strftime("%Y-%m-%dT%H:%M:%SZ") if r.evidence else "", r.value("last_start"),
+            r.value("last_update"), r.since, r.open_since, r.due, r.step, s.exception_reason, s.exception_expires)])
+    return buf.getvalue()
+
+
+def md(text):
+    text = re.sub(r"\s+", " ", str(text)).strip()
+    text = re.sub(r"([\\`*_\[\]|~#])", r"\\\1", text)
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "&#64;")
+
+
+def md_table(head, rows):
+    return ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + [
+        "| " + " | ".join(r) + " |" for r in rows] + [""]
+
+
+def render_markdown(rep):
+    st = lambda s: f"{SHAPE[s]} {s}"
+    out = [f"# Patch report, {rep.today}", "", f"**{md(lead(rep))}**", ""]
+    items = changes(rep)
+    if items is not None:
+        out += [f"{md(trend(rep))} Since then: {change_summary(items)}", ""]
+    out += [f"*{INTERNAL}*", "", "## Counts", ""]
+    out += md_table(("Status", "Hosts", "Share of expected", "Meaning"),
+                    [(st(s), str(n), p, md(t)) for s, n, p, t in count_table(rep)])
+    out += ["## Decisions needed", ""]
+    out += [f"{n}. {md(d)}" for n, d in enumerate(decisions(rep), 1)] or ["None."]
+    out += ["", "## Actions by owner", ""]
+    for owner, rows in actions(rep):
+        out += [f"### {md(owner)}", ""]
+        out += md_table(("Host", "Status", "Next step", "Due", "Open for"),
+                        [(md(r.server.name), st(r.status), md(r.step), md(due_text(r, rep.today)),
+                          open_for(r, rep.today)) for r in rows])
+    if not actions(rep):
+        out += ["None.", ""]
+    out += ["## Expired exceptions", ""]
+    gone = [r for r in rep.rows if r.expired]
+    if gone:
+        out += md_table(("Host", "Expired on", "Reason given", "Owner", "Status now"),
+                        [(md(r.server.name), str(r.server.exception_expires), md(r.server.exception_reason),
+                          md(r.server.owner), st(r.status)) for r in gone])
+    else:
+        out += ["None.", ""]
+    out += ["## Not proven", ""] + [f"- {md(x)}" for x in unproven(rep)] + [""]
+    if items is not None:
+        out += ["## Change since the last report", "", change_summary(items), ""]
+        if items:
+            out += md_table(("Change", "Host", "Before", "Now", "Open for"), [tuple(md(x) for x in c) for c in items])
+    hosts = host_table(rep)
+    out += ["## All hosts", ""]
+    out += md_table(tuple(hosts[0]), [tuple(st(v) if k == "Status" else md(v) for k, v in h.items()) for h in hosts])
+    return "\n".join(out)
+
+
+# Every text colour has a contrast of at least 7:1 (checked in the tests).
+PALETTE = {
+    "light": {"bg": "#ffffff", "text": "#1a1f24", "soft": "#414b55", "line": "#7b8590",
+              "bad": "#8a1c1c", "wait": "#633c00", "blind": "#4a2a7a", "good": "#14532d", "info": "#1d4380"},
+    "dark": {"bg": "#14181c", "text": "#eceff2", "soft": "#c3ccd4", "line": "#7f8b96",
+             "bad": "#ffb8b0", "wait": "#f3cf8a", "blind": "#d5c2fa", "good": "#92e0ae", "info": "#b7cffa"},
+}
+TONE = {BEHIND: "bad", RESTART: "wait", UNKNOWN: "blind", MISSING: "blind", OLD: "blind", EXCEPTION: "info", OK: "good"}
+ICON = {  # 16 x 16, one outline per status
+    OK: '<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.5 8.2 7 10.7l4.5-5" fill="none" stroke="var(--bg)" stroke-width="2"/>',
+    BEHIND: '<path d="M8 1 15.5 15H.5z" fill="currentColor"/><path d="M8 6v4.5M8 12v1.6" stroke="var(--bg)" stroke-width="1.8"/>',
+    RESTART: '<rect x="1" y="1" width="14" height="14" fill="currentColor"/><path d="M8 3.5V8M5.2 5.2a4 4 0 1 0 5.6 0" fill="none" stroke="var(--bg)" stroke-width="1.7"/>',
+    UNKNOWN: '<path d="M8 .5 15.5 8 8 15.5.5 8z" fill="currentColor"/><path d="M6 6.4a2 2 0 1 1 2.6 1.9L8 8.8v.9M8 11v1.4" fill="none" stroke="var(--bg)" stroke-width="1.4"/>',
+    MISSING: '<circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 2"/>',
+    OLD: '<circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 4v4.2l2.8 1.8" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+    EXCEPTION: '<rect x="1.9" y="1.9" width="12.2" height="12.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 8h6" stroke="currentColor" stroke-width="1.8"/>',
+}
+
+
+def css():
+    def tokens(name):
+        return "".join(f"--{k}:{v};" for k, v in PALETTE[name].items())
+    return f""":root{{color-scheme:light dark;{tokens("light")}}}
+@media (prefers-color-scheme:dark){{:root{{{tokens("dark")}}}}}
+""" + """*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.5 "IBM Plex Sans",system-ui,"Segoe UI",sans-serif}
+main{max-width:75rem;margin:0 auto;padding:2rem 1rem 3rem}
+h1{font-size:1.125rem;font-weight:600;margin:0}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}
+h3{font-size:1rem;margin:1.25rem 0 .25rem}
+p,li{max-width:46rem;overflow-wrap:anywhere}
+p{margin:.5rem 0}
+.lead{font-size:1.75rem;line-height:1.3;font-weight:600;max-width:40rem;margin:.75rem 0;text-wrap:balance}
+.soft{color:var(--soft)}
+ol,ul{padding-left:1.4rem;margin:.5rem 0}
+li{margin:.3rem 0}
+.box{container-type:inline-size}
+table{border-collapse:collapse;width:100%;font-size:.9375rem}
+th,td{text-align:left;vertical-align:top;padding:.5rem .75rem .5rem 0;border-bottom:1px solid var(--line);overflow-wrap:break-word}
+thead th{color:var(--soft);font-weight:600}
+tbody th{font-weight:600;min-width:6em}
+.act{table-layout:fixed}
+.act th:nth-child(1){width:15%}.act th:nth-child(2){width:21%}.act th:nth-child(4){width:18%}.act th:nth-child(5){width:14%}
+.num{font-variant-numeric:tabular-nums}
+.date{white-space:nowrap}
+.counts{max-width:60rem}
+.st{font-weight:600;white-space:nowrap}
+.st svg{width:1em;height:1em;vertical-align:-.12em;margin-right:.4em}
+.bad{color:var(--bad)}.wait{color:var(--wait)}.blind{color:var(--blind)}.good{color:var(--good)}.info{color:var(--info)}
+.late{color:var(--bad);font-weight:600}
+@container (width < 52rem){
+.hosts,.hosts tbody,.hosts tr,.hosts th,.hosts td{display:block}
+.hosts thead{display:none}
+.hosts tr{border-bottom:1px solid var(--line);padding:.75rem 0}
+.hosts th,.hosts td{border:0;padding:.1rem 0}
+.hosts td[data-label]:not(:empty)::before{content:attr(data-label) ": ";color:var(--soft);font-weight:400}
+.hosts td:empty{display:none}
+}
+@container (width < 38rem){
+.list,.list tbody,.list tr,.list th,.list td{display:block}
+.list thead{display:none}
+.list tr{border-bottom:1px solid var(--line);padding:.75rem 0}
+.list th,.list td{border:0;padding:.1rem 0}
+.list td[data-label]:not(:empty)::before{content:attr(data-label) ": ";color:var(--soft);font-weight:400}
+.list td:empty{display:none}
+.act th:nth-child(n){width:auto}
+.counts tr{display:grid;grid-template-columns:1fr 3.5rem 5rem;border-bottom:1px solid var(--line);padding:.5rem 0}
+.counts th,.counts td{border:0;padding:0}
+.counts td:last-child{grid-column:1/-1;color:var(--soft)}
+.counts thead th:last-child{display:none}
+}
+@page{size:A4;margin:14mm 12mm}
+@media print{
+:root{color-scheme:light;""" + tokens("light") + """}
+body{font-size:9.5pt}
+main{max-width:none;padding:0}
+.lead{font-size:16pt}
+h2{font-size:12pt;margin:14pt 0 4pt;break-after:avoid}
+h3{font-size:10pt;break-after:avoid}
+table{font-size:8.5pt}
+.box{container-type:normal}
+.hosts{font-size:7.5pt}
+.hosts th,.hosts td{padding-right:5pt}
+.hosts td:nth-child(2){min-width:14ch}
+.hosts .st{white-space:normal}
+tr,li{break-inside:avoid}
+}
+"""
+
+
+def h(text):
+    return html.escape(str(text), quote=True)
+
+
+def html_status(s):
+    return (f'<span class="st {TONE[s]}"><svg viewBox="0 0 16 16" aria-hidden="true">{ICON[s]}</svg>{h(s)}</span>')
+
+
+def html_table(kind, head, rows, label):
+    """rows: lists of (class, html). The first cell is the row header. Roles keep the table
+    readable for screen readers when the phone layout changes 'display'."""
+    out = [f'<div class="box"><table class="{kind}" role="table" aria-label="{h(label)}"><thead role="rowgroup"><tr role="row">']
+    out += [f'<th scope="col" role="columnheader">{h(x)}</th>' for x in head]
+    out.append('</tr></thead><tbody role="rowgroup">')
+    for r in rows:
+        out.append('<tr role="row">')
+        for n, (cls, body) in enumerate(r):
+            c = f' class="{cls}"' if cls else ""
+            out.append(f'<th scope="row" role="rowheader"{c}>{body}</th>' if n == 0 else
+                       f'<td role="cell" data-label="{h(head[n])}"{c}>{body}</td>')
+        out.append("</tr>\n")
+    out.append("</tbody></table></div>")
+    return "".join(out)
+
+
+def render_html(rep):
+    def due(r):
+        return ("late" if overdue(r, rep.today) else ""), h(due_text(r, rep.today))
+    items = changes(rep)
+    o = ['<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">',
+         '<meta name="viewport" content="width=device-width,initial-scale=1">',
+         '<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex">',
+         f"<title>Patch report, {rep.today}</title>\n<style>\n{css()}</style></head>\n<body><main>",
+         f"<h1>Patch report, {rep.today}</h1>", f'<p class="lead">{h(lead(rep))}</p>']
+    if items is not None:
+        o.append(f"<p>{h(trend(rep))} Since then: {h(change_summary(items))}</p>")
+    o.append(f'<p class="soft">{h(INTERNAL)}</p>')
+    o.append("\n<h2>Counts</h2>")
+    o.append(html_table("counts", ("Status", "Hosts", "Share of expected", "Meaning"),
+                        [[("", html_status(s)), ("num", str(n)), ("num", p), ("", h(t))]
+                         for s, n, p, t in count_table(rep)], "Hosts per status"))
+    o.append("\n<h2>Decisions needed</h2>")
+    d = decisions(rep)
+    o.append("<ol>" + "".join(f"<li>{h(x)}</li>" for x in d) + "</ol>" if d else "<p>None.</p>")
+    o.append("\n<h2>Actions by owner</h2>")
+    for owner, rows in actions(rep):
+        o.append(f"<h3>{h(owner)}</h3>")
+        o.append(html_table("list act", ("Host", "Status", "Next step", "Due", "Open for"),
+                            [[("", h(r.server.name)), ("", html_status(r.status)), ("", h(r.step)), due(r),
+                              ("", h(open_for(r, rep.today)))] for r in rows], f"Actions for {owner}"))
+    if not actions(rep):
+        o.append("<p>None.</p>")
+    o.append("\n<h2>Expired exceptions</h2>")
+    gone = [r for r in rep.rows if r.expired]
+    o.append(html_table("list", ("Host", "Expired on", "Reason given", "Owner", "Status now"),
+                        [[("", h(r.server.name)), ("date", str(r.server.exception_expires)),
+                          ("", h(r.server.exception_reason)), ("", h(r.server.owner)), ("", html_status(r.status))]
+                         for r in gone], "Expired exceptions") if gone else "<p>None.</p>")
+    o.append("\n<h2>Not proven</h2><ul>" + "".join(f"<li>{h(x)}</li>" for x in unproven(rep)) + "</ul>")
+    if items is not None:
+        o.append(f"\n<h2>Change since the last report</h2><p>{h(change_summary(items))}</p>")
+        if items:
+            o.append(html_table("list", ("Host", "Change", "Before", "Now", "Open for"),
+                                [[("", h(c[1])), ("", h(c[0])), ("", h(c[2])),
+                                  ("", html_status(c[3]) if c[3] in STATUSES else h(c[3])), ("", h(c[4]))]
+                                 for c in items], "Change since the last report"))
+    hosts = host_table(rep)
+    dates = ("Last update", "Last start", "Report from")
+    o.append("\n<h2>All hosts</h2>")
+    o.append(html_table("hosts", tuple(hosts[0]),
+                        [[(("date" if k in dates else ""), html_status(v) if k == "Status" else h(v))
+                          for k, v in x.items()] for x in hosts], "All hosts"))
+    o.append("\n</main></body></html>\n")
+    return "".join(o)
+
+
+# --- Command line ---
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        sys.stderr.write(f"error: {message}\n")
+        sys.exit(INPUT_ERROR)
+
+
+def make_parser():
+    ap = Parser(description="Merge patch evidence from many hosts into one report.",
+                epilog="Exit codes: 0 compliant, 1 not compliant, 2 could not check or missing reports, "
+                       "3 input or usage error.")
+    ap.add_argument("evidence", help="folder with the CSV files from the collectors")
+    ap.add_argument("--servers", required=True, help="CSV of the expected hosts")
+    ap.add_argument("--policy", required=True, help="CSV of the limits")
+    ap.add_argument("--previous", help="the CSV result of an earlier report")
+    ap.add_argument("--out-dir", default=".", help="folder for the report files (default: this folder)")
+    ap.add_argument("--date", help="report date YYYY-MM-DD, for a repeatable run (default: now, UTC)")
+    return ap
+
+
+def main(argv=None):
+    a = make_parser().parse_args(argv)
+    try:
+        now = datetime.now(timezone.utc)
+        if a.date:
+            now = datetime.combine(parse_date(a.date, "--date"), time(23, 59, 59), timezone.utc)
+        previous = read_previous(a.previous, now.date()) if a.previous else None
+        servers, policy = read_servers(a.servers), read_policy(a.policy)
+        evidence, bad = read_evidence_dir(a.evidence)
+        rep = build_report(servers, policy, evidence, bad, now, previous)
+        base = Path(a.out_dir) / f"patch-report-{rep.today}"
+        base.parent.mkdir(parents=True, exist_ok=True)
+        for ending, text in ((".md", render_markdown(rep)), (".html", render_html(rep)), (".csv", render_csv(rep))):
+            Path(f"{base}{ending}").write_text(text, encoding="utf-8", newline="\n")
+    except (ReportError, OSError) as e:
+        sys.stderr.write(f"error: {e}\n")
+        return INPUT_ERROR
+    print(lead(rep))
+    print()
+    for s, n, p, _ in count_table(rep):
+        print(f"  {s:<20}{n:>4}  {p:>6}")
+    print(f"\nwritten: {base.as_posix()}.md, .html, .csv")
+    return rep.exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
