@@ -3,6 +3,8 @@
 robocopy has finished and the log looks clean. Did every file arrive, is the content the same, and did the permissions come along? `Compare-FileCopy.ps1` compares the old and the new folder tree, lists every difference in CSV files, and writes a one-page sign-off that also says what was **not** checked. It reads both trees and changes neither.
 
 ```powershell
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/file-server-migration
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Compare-FileCopy.ps1 -Source D:\Shares\Finance -Target \\newfs\Finance -OutDir C:\Evidence\Finance -HashSample 5 -Permissions
 ```
 

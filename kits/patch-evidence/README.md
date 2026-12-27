@@ -44,9 +44,12 @@ The full report for this example: [Markdown](example/report/patch-report-2026-12
 
 The collectors read only. They install nothing, start no update scan, refresh no package list and restart nothing.
 
+Run the commands from this kit folder.
+
 **Debian and Ubuntu**, over SSH, with nothing copied to the server:
 
 ```
+mkdir -p evidence
 ssh root@server1 'sh -s' < tools/patch-evidence.sh > evidence/server1.csv
 ```
 
@@ -54,9 +57,10 @@ Use a Linux, macOS or Git Bash shell for this; PowerShell has no `<`. With sudo:
 
 **Windows** (Windows PowerShell 5.1), on the host, or remotely if PowerShell remoting is already in use:
 
-```
-.\Get-PatchEvidence.ps1 -OutDir C:\Evidence\patch
-Invoke-Command -ComputerName server1 -FilePath .\Get-PatchEvidence.ps1 | Set-Content evidence\server1.csv -Encoding UTF8
+```powershell
+New-Item -ItemType Directory -Force C:\Evidence\patch, evidence
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Get-PatchEvidence.ps1 -OutDir C:\Evidence\patch
+Invoke-Command -ComputerName server1 -FilePath .\tools\Get-PatchEvidence.ps1 | Set-Content evidence\server1.csv -Encoding UTF8
 ```
 
 Both print the same columns: `host, collected_utc, collector, check, result, value, detail`. The result is `read`, `yes`, `no`, `not applicable` or `could not check`; the last two carry a reason. Exit codes: 0 everything read, 2 something could not be read, 3 the collector could not work.
@@ -100,7 +104,7 @@ A build or release that is missing from the policy is "could not check", not com
 python tools/patch_report.py evidence --servers servers.csv --policy policy.csv --previous patch-report-2026-11-27.csv --out-dir reports
 ```
 
-Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous` file of the next month and gives fixed, new and still open. Keep each server name in `servers.csv` written the same way every month; a renamed server starts a new history and a new due date.
+The first month, leave out `--previous`. Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous` file of the next month and gives fixed, new and still open. Keep each server name in `servers.csv` written the same way every month; a renamed server starts a new history and a new due date.
 
 How a status is decided:
 

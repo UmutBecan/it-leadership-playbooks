@@ -11,8 +11,6 @@ Tools, checklists and working notes for IT managers: recovery tests, audits, bud
 | **Run daily** | [Daily operations check](kits/daily-operations-check/README.md): which report mail did not arrive, what repeats, what runs out?<br>[Patch evidence](kits/patch-evidence/README.md): which Windows, Debian and Ubuntu servers are behind, and which sent no report?<br>[Support team week](kits/support-team-week/README.md): does the work fit the people present? |
 | **Decide** | [Budget and contracts](kits/budget-and-contracts/README.md): when must each contract be decided: stay, shrink or change?<br>[IT separation](kits/it-separation/README.md): when can each service leave, and what does a delay cost? |
 
-The file copy check compares the old and the new share: missing and different files and, if you ask for it, file contents (hash) and permissions. It also says what it did not check.
-
 What each tool needs is on its page. The example data is invented.
 
 ## Four areas

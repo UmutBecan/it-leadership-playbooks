@@ -13,11 +13,14 @@ A morning check for a small IT team whose systems report by e-mail. It reads an 
 ## Run it
 
 ```bash
-cd kits/daily-operations-check
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/daily-operations-check
 python tools/daily_check.py sample/messages.csv --expected sample/expected.csv --as-of 2026-03-10T08:00 --tz Europe/Istanbul
 ```
 
-Python 3.10 or later, standard library only. It works offline on a file you give it: no password, no connection to a mail server, nothing sent. Companion page: the [daily, weekly and monthly checklist](checklist.md). Tests, from the repository root: `python -m unittest discover -s tests`. If Windows does not know the zone, run `python -m pip install tzdata` once, or give a fixed offset such as `--tz +03:00`. Output (the sample is invented; look at SMALL first: the backup arrived on time, without an error word, at a ninth of its usual size):
+On Windows, run `python -m pip install tzdata` once, or use a fixed offset such as `--tz +03:00`.
+
+Python 3.10 or later, standard library only. It works offline on a file you give it: no password, no connection to a mail server, nothing sent. Companion page: the [daily, weekly and monthly checklist](checklist.md). Tests, from the repository root: `python -m unittest discover -s tests`. Output (the sample is invented; look at SMALL first: the backup arrived on time, without an error word, at a ninth of its usual size):
 
 ```
 DAILY CHECK: ACTION NEEDED

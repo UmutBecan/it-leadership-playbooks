@@ -1,4 +1,6 @@
 """The redaction check also reads CSV files and the text inside Word and Excel files."""
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -14,6 +16,9 @@ class OtherFiles(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
 
     def office(self, name, member, text):
         with zipfile.ZipFile(self.dir / name, "w") as z:

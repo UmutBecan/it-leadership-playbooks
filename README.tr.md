@@ -11,8 +11,6 @@ BT yöneticileri için kurtarma testi, denetim, bütçe, tedarikçi ve geçiş �
 | **Günlük işletim** | [Günlük işletim kontrolü](kits/daily-operations-check/README.md): hangi rapor e-postası gelmedi, ne tekrarlıyor, neyin süresi veya yeri doluyor?<br>[Yama kanıtı](kits/patch-evidence/README.md): hangi Windows, Debian ve Ubuntu sunucuları geride, hangileri rapor göndermedi?<br>[Destek ekibinin haftası](kits/support-team-week/README.md): iş, o hafta çalışan kişilere sığıyor mu? |
 | **Karar** | [Bütçe ve sözleşmeler](kits/budget-and-contracts/README.md): her sözleşme için ne zaman karar verilmeli: devam, küçültme veya değiştirme?<br>[BT ayrılması](kits/it-separation/README.md): her hizmet ne zaman ayrılabilir, gecikme kaça mal olur? |
 
-Dosya kopyası kontrolü eski ve yeni paylaşımı karşılaştırır: eksik ve farklı dosyalar; isterseniz dosya içerikleri (hash) ve yetkiler. Neyi kontrol etmediğini de yazar.
-
 Her aracın neye ihtiyaç duyduğu kendi sayfasındadır. Örnek veriler kurgusaldır.
 
 ## Dört alan
@@ -46,7 +44,7 @@ Her aracın neye ihtiyaç duyduğu kendi sayfasındadır. Örnek veriler kurgusa
 
 ## Bu sayfalar hakkında
 
-Ben Umut Becan, BT yöneticisiyim; 2010'dan beri tam zamanlı olarak BT alanında çalışıyorum. Belgeler kısadır: amaç, yöntem ve sonucun nasıl kontrol edileceği. Hepsi bu depo için yeniden ve genelleştirilerek yazıldı. Hiçbir kurum, tedarikçi veya sistem anlatılmıyor; örneklerdeki rakamlar temsilîdir.
+Ben Umut Becan, BT yöneticisiyim; 2010'dan beri tam zamanlı olarak BT alanında çalışıyorum. Belgeler kısadır: amaç, yöntem ve sonucun nasıl kontrol edileceği. Hepsi bu depo için yeniden ve genelleştirilerek yazıldı. Hiçbir kurum, tedarikçi veya sistem anlatılmıyor; örneklerdeki rakamlar temsilîdir. Bunun nasıl kontrol edildiği: [REDACTION.md](REDACTION.md).
 
 Sorularınız ve iş teklifleri için: [LinkedIn](https://www.linkedin.com/in/umutbecan).
 
@@ -65,6 +63,11 @@ Sorularınız ve iş teklifleri için: [LinkedIn](https://www.linkedin.com/in/um
 - [Bir veritabanı düzeltmesinin uygulama sonrası incelemesi](case-studies/10-post-implementation-review-after-a-data-read-fix.md)
 - [Geçişlerde otomasyon ve yapay zekâ](playbooks/migration-automation-and-llm-operations.md), [halka açık şirketlerde kapalı ortam yapay zekâ](playbooks/private-ai-and-data-security-for-listed-companies.md), [çerçevelerle karşılaştırma](playbooks/migration-frameworks-and-perspectives.md)
 - [Akademik](academic/README.md): üniversite ders projeleri
+
+### İlgili depolar
+
+- [enterprise-infrastructure-lab](https://github.com/UmutBecan/enterprise-infrastructure-lab): küçük bir sanallaştırma laboratuvarından notlar; [dolu disk yüzünden başarısız olan yedek](https://github.com/UmutBecan/enterprise-infrastructure-lab/blob/main/docs/backup-capacity-incident.md) dahil
+- [security-operations-toolkit](https://github.com/UmutBecan/security-operations-toolkit): bir alan adının e-posta, TLS, web ve DNS ayarlarını salt okunur denetler
 
 ## Lisans
 

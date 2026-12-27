@@ -5,6 +5,8 @@ Does this week's IT support work fit the people who are here? If not, how much b
 **Download the workbook: [support-team-week.xlsx](support-team-week.xlsx).** No macros, no add-ins. Or run the script with Python 3.10 or later, without other packages:
 
 ```
+git clone https://github.com/UmutBecan/it-leadership-playbooks
+cd it-leadership-playbooks/kits/support-team-week
 python tools/week_plan.py sample --backlog 45 --external-hours 16
 ```
 
