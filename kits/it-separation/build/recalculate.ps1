@@ -28,7 +28,7 @@ try {
     }
 
     if ($CasesFile) {
-        # Each case: set = [{sheet, range, rows}], get = [{sheet, range}]
+        # Each case: set = [{sheet, range, rows}], sort = [{sheet, key}] with the filter arrows, get = [{sheet, range}]
         $cases = Get-Content -Raw -Encoding UTF8 $CasesFile | ConvertFrom-Json
         $results = New-Object System.Collections.ArrayList
         foreach ($case in $cases) {
@@ -44,15 +44,25 @@ try {
                 }
                 $range.Value2 = $data
             }
+            foreach ($o in $case.sort) {
+                $sheet = $book.Worksheets.Item($o.sheet)
+                $sort = $sheet.AutoFilter.Sort
+                $sort.SortFields.Clear()
+                [void]$sort.SortFields.Add($sheet.Range($o.key), 0, 1)
+                $sort.Header = 1
+                $sort.Apply()
+            }
             $excel.Calculate()
             $out = New-Object System.Collections.ArrayList
             foreach ($g in $case.get) {
                 $range = $book.Worksheets.Item($g.sheet).Range($g.range)
+                $values = $range.Value2                  # one call for the whole block; a single cell is no array
                 $rows = New-Object System.Collections.ArrayList
-                for ($r = 1; $r -le $range.Rows.Count; $r++) {
+                $height, $width = $range.Rows.Count, $range.Columns.Count
+                for ($r = 1; $r -le $height; $r++) {
                     $line = New-Object System.Collections.ArrayList
-                    for ($c = 1; $c -le $range.Columns.Count; $c++) {
-                        [void]$line.Add($range.Cells.Item($r, $c).Value2)
+                    for ($c = 1; $c -le $width; $c++) {
+                        if ($values -is [array]) { [void]$line.Add($values.GetValue($r, $c)) } else { [void]$line.Add($values) }
                     }
                     [void]$rows.Add($line)
                 }

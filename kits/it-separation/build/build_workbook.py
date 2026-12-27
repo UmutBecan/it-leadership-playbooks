@@ -29,12 +29,14 @@ AUTHOR = "Umut Becan"
 LABEL = "Worked example. Every name, date and amount is invented. Replace the yellow cells with your own."
 ROWS = 30          # services the workbook can hold
 PASSES = 10        # dependency chains of up to PASSES - 1 links
+SMALL_MARGIN = 14  # days; same value as in exit_dates.py
 NO_DATE = 2958465  # 9999-12-31: stands for "no ready date" so that it wins every MAX
 
 FONT = "Calibri"
 INK, MUTED, HEAD = "1B2A33", "44525B", "1F3A4D"
 INPUT, CALC, BAD, GOOD = "FFF8DC", "FFFFFF", "FBE4E1", "E3F1E6"
 BAD_INK, GOOD_INK = "7A1410", "14492A"
+TIGHT, TIGHT_INK = "FFDDB0", "5A3200"
 LINE = Side(style="thin", color="B9C2C8")
 GRID = Border(left=LINE, right=LINE, top=LINE, bottom=LINE)
 DATE, MONEY = "yyyy-mm-dd", "#,##0"
@@ -96,14 +98,15 @@ class Sheet:
 
     def field(self, row, name, value, given, fmt=None, col=1, span=1, bold=False):
         """Label in `col`, value `span` columns further on."""
-        self.put(row, col, name, height=21)
+        c = self.put(row, col, name, height=21)
+        c.alignment = Alignment(horizontal="left", vertical="center", indent=0 if col == 1 else 1)
         return self.put(row, col + span, value, bg=INPUT if given else CALC, fmt=fmt, bold=bold,
                         align="right" if fmt else "left", border=True)
 
-    def mark(self, area, formula, good=False):
+    def mark(self, area, formula, good=False, tight=False):
+        back, ink = (GOOD, GOOD_INK) if good else (TIGHT, TIGHT_INK) if tight else (BAD, BAD_INK)
         self.ws.conditional_formatting.add(area, FormulaRule(
-            formula=[formula], fill=fill(GOOD if good else BAD),
-            font=Font(color=GOOD_INK if good else BAD_INK, bold=not good)))
+            formula=[formula], fill=fill(back), font=Font(color=ink, bold=not good)))
 
     def choices(self, area, options):
         f = options if options.startswith("=") else f'"{options}"'
@@ -153,8 +156,8 @@ def read_me(book):
     s.put(9, 1, "Sheets, in the order you fill them", bold=True, size=12, height=22)
     r = 10
     for name, text in [
-        (REG, "One row per service: decision, owners, up to three dependencies, ready date, exit criteria."),
-        (EXIT, "End date, notice and cost per service. Calculates earliest exit, days late and extension cost."),
+        (REG, "One row per service: decision, owners, dependencies, ready date, and the terms of the transition service."),
+        (EXIT, "Calculated: earliest exit, days of margin or days late, extension cost, last day to ask."),
         (WHATIF, "One service slips by some days: what moves, what it costs, pay for speed or for an extension."),
         ("Day 1 readiness", "The few services the new company cannot work without. Ready or Not ready, with the reason."),
         ("Contracts and licences", "Transfer, new contract or end. Supplier consent, date and owner."),
@@ -175,32 +178,41 @@ def read_me(book):
         ("Earliest exit", "Latest ready date of the service and everything it depends on, plus its validation days."),
         ("Months billed", "Whole months after the end date needed to reach the exit, never less than the minimum extension."),
         ("Extension cost", "Months billed x monthly cost x (1 + surcharge). Use one currency everywhere."),
+        ("Days of margin", f"Transition end minus earliest exit. {SMALL_MARGIN} days or less is marked as a small margin."),
         ("Last day to ask", "Transition end date minus the notice days."),
     ]:
         s.put(r, 1, name, height=19)
         s.put(r, 2, text)
         r += 1
-    s.put(27, 1, "Limits", bold=True, size=12, height=22)
+    s.put(28, 1, "Rules and limits", bold=True, size=12, height=22)
     for r, text in enumerate([
+        "A blank is unknown, not zero: type 0 for zero. Unknowns are named in the row and counted in the verdict.",
+        "Sort the register with its filter arrows, so that whole rows move together. To remove a service, clear its row; do not delete it.",
         "A general method, not legal advice. Your agreement decides how notice and extension months are counted; check it first.",
         "The cost sheets are a general method too. They count the extension fee only, not delay, staff time or penalties.",
         f"Holds {ROWS} services and dependency chains of up to {PASSES - 1} links. exit_dates.py in the same kit has no such limit.",
         "Employee transfer, tax and competition questions are out of scope.",
-    ], 28):
+    ], 29):
         s.put(r, 1, text, height=19)
-    s.put(33, 1, "Yellow cell: you fill it in", bg=INPUT, border=True, height=19)
-    s.put(34, 1, "White cell: calculated", bg=CALC, border=True, height=19)
-    s.ws.print_area = "A1:C34"
+    s.put(36, 1, "Yellow cell: you fill it in", bg=INPUT, border=True, height=19)
+    s.put(37, 1, "White cell: calculated", bg=CALC, border=True, height=19)
+    s.ws.print_area = "A1:C37"
     s.ws.page_setup.fitToHeight = 1
 
 
 def register(book, services):
     s = Sheet(book, REG, "Service register",
-              "Decide per service. The dependencies set the exit date, so list only what must be ready first.",
-              [17, 16, 38, 18, 19, 14, 14, 14, 11, 10, 8, 8, 21, 9, 20])
+              "Decide per service.",
+              [20, 16, 38, 18, 19, 14, 14, 14, 11, 10, 8, 8, 21, 9, 26, 14, 11, 12, 13, 13])
     s.head(F - 1, ["Service", "Decision", "Reason", "Owner, seller side", "Owner, new company",
                    "Depends on 1", "Depends on 2", "Depends on 3", "Own ready date", "Validation days",
-                   "Exit criteria", "Criteria met", "Data to filter out", "Seller's copy removed", "Check"], 48)
+                   "Exit criteria", "Criteria met", "Data to filter out", "Seller's copy removed", "Check",
+                   "Transition end", "Notice days", "Monthly cost", "Surcharge if extended",
+                   "Minimum extension, months"], 48)
+    # Column A repeats on the second printed page, so its texts are short and continue in column B.
+    s.put(2, 2, "The dependencies set the exit date, so list only what must be ready first.")
+    s.put(3, 1, LABEL.split(". ")[0] + ".", color=MUTED, italic=True)
+    s.put(3, 2, LABEL.split(". ", 1)[1], color=MUTED, italic=True)
     for i in range(ROWS):
         r, v = F + i, services[i] if i < len(services) else None
         deps = ((v["depends_on"].split(";") if v and v["depends_on"] else []) + [None] * 3)[:3]
@@ -210,20 +222,44 @@ def register(book, services):
         for c, x in enumerate(vals, 1):
             s.body(r, c, x, True, fmt=DATE if c == 9 else None, wrap=c in (3, 13), tight=True,
                    align="center" if c in (9, 10, 11, 12, 14) else "left")
-        k = CB + i
-        s.body(r, 15, f'=IF(A{r}="",IF(COUNTA(B{r}:N{r})>0,"Service name missing",""),'
+        terms = [day(v["transition_end"]), number(v["notice_days"]), number(v["monthly_cost"]),
+                 number(v["surcharge_pct"]) / 100 if v["surcharge_pct"] else None,
+                 number(v["min_extension_months"])] if v else [None] * 5
+        for c, (x, fmt) in enumerate(zip(terms, (DATE, "0", MONEY, "0%", "0")), 16):
+            s.body(r, c, x, True, fmt=fmt, align="right" if c == 18 else "center")
+        # Sorting moves this formula, but not its plain references to other sheets, so look up by row number.
+        calc = lambda c: f"INDEX({CALCS}!${c}${CB}:${c}${CB + ROWS - 1},ROW()-{F - 1})"
+        status = f"INDEX('{EXIT}'!$L${XF}:$L${XE},ROW()-{F - 1})"
+        retired = ",".join(f'IF({calc(d)}>0,INDEX($B${F}:$B${E},{calc(d)})="Retire",FALSE)' for d in "EFG")
+        s.body(r, 15, f'=IF(A{r}="",IF(COUNTA(B{r}:N{r},P{r}:T{r})>0,"Service name missing",""),'
                       f'IF(COUNTIF($A${F}:$A${E},A{r})>1,"Duplicate name",'
-                      f"IF(MIN({CALCS}!E{k}:G{k})<0,\"Unknown dependency\","
-                      f'IF({CALCS}!K{k}>0,"Loop or long chain",'
-                      f'IF(NOT(ISNUMBER(I{r})),"Ready date missing","OK")))))', False)
+                      f"IF(MIN({calc('E')},{calc('F')},{calc('G')})<0,\"Unknown dependency\","
+                      f'IF({calc("K")}>0,"Loop or long chain",'
+                      f'IF(OR({retired}),"Depends on a retired service",'
+                      f'IF(NOT(ISNUMBER(I{r})),"Ready date missing",'
+                      f'IF(NOT(ISNUMBER(J{r})),"Validation days missing",'
+                      f'IF(AND(B{r}<>"",ISNA(MATCH(B{r},{{"Copy","Rebuild","Keep in transition","Retire"}},0))),"Decision not recognised",'
+                      f'IF(COUNTA(P{r}:T{r})<>COUNT(P{r}:T{r}),"Term is not a number or date",'
+                      f'IF({status}="No end date","No end date","OK"))))))))))', False)
         s.ws.row_dimensions[r].height = 32 if v else 18
     s.choices(f"B{F}:B{E}", "Copy,Rebuild,Keep in transition,Retire")
     s.choices(f"F{F}:H{E}", f"=$A${F}:$A${E}")
     s.choices(f"N{F}:N{E}", "Yes,No")
     s.dates(f"I{F}:I{E}")
     s.limit(f"J{F}:L{E}", "whole", 0, 9999, "Enter a whole number, 0 or more.")
+    s.dates(f"P{F}:P{E}")
+    s.limit(f"Q{F}:Q{E}", "whole", 0, 9999, "Enter whole days, 0 or more.")
+    s.limit(f"R{F}:R{E}", "decimal", 0, 10 ** 12, "Enter the monthly amount, 0 or more.")
+    s.limit(f"S{F}:S{E}", "decimal", 0, 10, "Enter a percentage, for example 25%.")
+    s.limit(f"T{F}:T{E}", "whole", 1, 120, "Enter whole months, 1 or more.")
     s.mark(f"O{F}:O{E}", f'AND($O{F}<>"",$O{F}<>"OK")')
+    s.put(F - 2, 16, "Terms of the transition service", bold=True, height=20)
+    s.ws.auto_filter.ref = f"A{F - 1}:T{E}"     # sorts whole rows, so the terms stay with their service
     s.freeze(f"B{F}", E)
+    s.ws.sheet_properties.pageSetUpPr.fitToPage = False   # two pages wide: the plan, then the terms
+    s.ws.page_setup.scale = 54
+    s.ws.print_title_cols = "A:A"
+    s.ws.col_breaks.append(Break(id=15))
 
 
 CB = 7  # first data row of the first block on the Calculation sheet
@@ -233,7 +269,7 @@ def calculation(book):
     """Follows dependencies with repeated passes, so no circular reference and no macro is needed."""
     s = Sheet(book, CALCS, "Calculation",
               "Follows the dependencies. Nothing to fill in. Dates are shown as day numbers here.",
-              [5, 19] + [11] * 13, label="Shows the example data until you replace it on the other sheets.")
+              [5, 19] + [11] * 15, label="Shows the example data until you replace it on the other sheets.")
     reg = f"'{REG}'!"
     step = ROWS + 3
 
@@ -246,7 +282,8 @@ def calculation(book):
     b0 = block(0, "1. Inputs and results", [
         "No", "Service", "Own ready, plan", "Own ready, slip", "Dep. 1 row", "Dep. 2 row", "Dep. 3 row",
         "Validation days", "Final ready, plan", "Final ready, slip", "Loop or long chain",
-        "Set by row, plan", "Set by row, slip", "Notice if late, plan", "Notice if late, slip"], 48)
+        "Set by row, plan", "Set by row, slip", "Notice if late, plan", "Notice if late, slip",
+        "Has unknowns, plan", "Has unknowns, slip"], 48)
     b1 = block(1, "2. Latest ready date, plan: each pass looks one dependency further",
                ["No", "Service"] + [f"Pass {p}" for p in range(PASSES + 1)])
     b2 = block(2, "3. Latest ready date, with the slip",
@@ -269,7 +306,7 @@ def calculation(book):
         c(4, f"=IF(AND(C{k}<{NO_DATE},NOT({named}),B{k}='{WHATIF}'!$C$5),C{k}+N('{WHATIF}'!$C$6),C{k})")
         for col, src in ((5, "F"), (6, "G"), (7, "H")):
             c(col, f'=IF({reg}{src}{rr}="",0,IFERROR(MATCH({reg}{src}{rr},{reg}$A${F}:$A${E},0),-1))')
-        c(8, f"=N({reg}J{rr})")
+        c(8, f'=IF(ISNUMBER({reg}J{rr}),{reg}J{rr},"")')
         c(9, f"={last_pass}{b1 + i}")
         c(10, f"={last_pass}{b2 + i}")
         c(11, f"=IF({last_pass}{b3 + i}<>{L(2 + PASSES)}{b3 + i},1,0)")
@@ -277,6 +314,12 @@ def calculation(book):
         c(13, f"=L{b4 + i}")
         for col, sheet, row, late, ask in ((14, EXIT, XF + i, "H", "K"), (15, WHATIF, WF + i, "F", "I")):
             c(col, f"=IF(AND(N('{sheet}'!{late}{row})>0,ISNUMBER('{sheet}'!{ask}{row})),'{sheet}'!{ask}{row},\"\")")
+        for col, sheet, row, leave, late, cost, ask, status in (
+                (16, EXIT, XF + i, "G", "H", "J", "K", "L"), (17, WHATIF, WF + i, "C", "F", "H", "I", "J")):
+            at = lambda x: f"'{sheet}'!{x}{row}"
+            c(col, f'=IF(OR(AND({reg}O{rr}<>"",{reg}O{rr}<>"OK"),{at(leave)}="No date",{at(leave)}="Check",'
+                   f'{at(status)}="No end date",AND(N({at(late)})>0,OR(NOT(ISNUMBER({at(cost)})),'
+                   f'NOT(ISNUMBER({at(ask)})),{at(status)}="As-of date missing"))),1,0)')
 
         for b, src in ((b1, "C"), (b2, "D")):
             s.body(b + i, 3, f"={src}{k}", False, align="center")
@@ -298,30 +341,38 @@ def calculation(book):
                 prev = L(first + p - 1)
                 s.body(b4 + i, first + p, f"=INDEX({prev}${b4}:{prev}${b4 + ROWS - 1},{prev}{b4 + i})",
                        False, align="center")
-    s.cols = 15
+    s.cols = 17
     s.freeze("C5", b4 + ROWS - 1)
     s.ws.print_title_rows = None
     for b in (b1, b2, b3, b4):
         s.ws.row_breaks.append(Break(id=b - 3))
 
 
-def exit_formulas(k, name, leave, end, late, months, ask, terms, final, setby):
+def exit_formulas(k, name, leave, end, late, months, ask, margin, final, setby):
     """Calculated columns shared by the plan and the slip case. All arguments are cell references;
-    `terms` holds notice, monthly cost, surcharge and minimum months; `final` and `setby` are
-    columns on the Calculation sheet, where the service is in row `k`."""
-    notice, cost, surcharge, least = terms
+    `final` and `setby` are columns on the Calculation sheet, where the service is in row `k`."""
+    x, decision = XF + k - CB, f"'{REG}'!B{F + k - CB}"
+    notice, cost, surcharge, least = (f"'{EXIT}'!{c}{x}" for c in "CDEF")
+    terms = "&".join(f"'{EXIT}'!{c}{x}" for c in "BCDEF")
     span = f"(YEAR({leave})-YEAR({end}))*12+MONTH({leave})-MONTH({end})"
     return {
-        "exit": f'=IF({name}="","",IF({CALCS}!K{k}>0,"Check",IF({CALCS}!{final}{k}>={NO_DATE},"No date",'
-                f"{CALCS}!{final}{k}+{CALCS}!H{k})))",
+        "exit": f'=IF({name}="","",IF({CALCS}!K{k}>0,"Check",IF(OR({CALCS}!{final}{k}>={NO_DATE},'
+                f'{CALCS}!H{k}=""),"No date",{CALCS}!{final}{k}+{CALCS}!H{k})))',
+        "margin": f'=IF(AND(ISNUMBER({leave}),ISNUMBER({end})),{end}-{leave},"")',
         "late": f'=IF(AND(ISNUMBER({leave}),ISNUMBER({end})),MAX(0,{leave}-{end}),"")',
-        "months": f'=IF({late}="","",IF({late}=0,0,MAX(1,N({least}),{span}'
-                  f"+IF({end}=EOMONTH({end},0),0,IF({leave}>EDATE({end},{span}),1,0)))))",
-        "cost": f'=IF({months}="","",IF({months}=0,0,IF(ISNUMBER({cost}),'
-                f'ROUND({months}*{cost}*(1+N({surcharge})),2),"No cost")))',
+        "months": f'=IF({late}="","",IF({late}=0,0,IF(NOT(ISNUMBER({least})),"Minimum missing",MAX(1,{least},{span}'
+                  f"+IF({end}=EOMONTH({end},0),0,IF({leave}>EDATE({end},{span}),1,0))))))",
+        "cost": f'=IF({late}="","",IF({late}=0,0,IF(NOT(ISNUMBER({cost})),"No cost",'
+                f'IF(NOT(ISNUMBER({surcharge})),"Surcharge missing",IF(NOT(ISNUMBER({months})),"Minimum missing",'
+                f'ROUND({months}*{cost}*(1+{surcharge}),2))))))',
         "ask": f'=IF(AND(ISNUMBER({end}),ISNUMBER({notice})),{end}-{notice},"")',
-        "status": f'=IF({late}="","",IF({late}=0,"Not needed",IF({ask}="","Notice days missing",'
-                  f'IF({ask}<{AS_OF},"Notice date passed","Ask by this date"))))',
+        "status": f'=IF({name}="","",IF({leave}="Check","Loop or long chain",IF(NOT(ISNUMBER({leave})),'
+                  f'IF({CALCS}!{final}{k}>={NO_DATE},"Ready date unknown","Validation days missing"),'
+                  f'IF(NOT(ISNUMBER({end})),IF(AND({terms}="",OR({decision}="Copy",{decision}="Rebuild",'
+                  f'{decision}="Retire")),"No transition service","No end date"),'
+                  f'IF({late}=0,IF({margin}<={SMALL_MARGIN},"Not needed, small margin","Not needed"),'
+                  f'IF({ask}="","Notice days missing",IF(NOT(ISNUMBER({AS_OF})),"As-of date missing",'
+                  f'IF({ask}<{AS_OF},"Notice date passed","Ask by this date"))))))))',
         "setby": f'=IF({name}="","",IF({CALCS}!{setby}{k}={CALCS}!A{k},"Own date",'
                  f"INDEX({CALCS}!$B${CB}:$B${CB + ROWS - 1},{CALCS}!{setby}{k})))",
     }
@@ -332,6 +383,31 @@ def first_notice(col, late_cell):
     return f'=IF({late_cell}=0,"None",IF(COUNT({area})=0,"Unknown",MIN({area})))'
 
 
+def next_notice(col, late_cell):
+    """The earliest notice date that has not passed."""
+    area = f"{CALCS}!{col}{CB}:{col}{CB + ROWS - 1}"
+    passed = f'COUNTIF({area},"<"&{AS_OF})'
+    return (f'=IF({late_cell}=0,"None",IF(OR(COUNT({area})=0,NOT(ISNUMBER({AS_OF}))),"Unknown",'
+            f'IF(COUNT({area})={passed},"All passed",SMALL({area},{passed}+1))))')
+
+
+def unknown_count(col):
+    return f"SUM({CALCS}!{col}{CB}:{col}{CB + ROWS - 1})"
+
+
+def verdict(late_cell, unknown_cell):
+    """The same words as verdict() in exit_dates.py."""
+    return (f'IF(AND({late_cell}=0,{unknown_cell}=0),"ALL IN TIME",'
+            f'IF({late_cell}=0,"INCOMPLETE",{late_cell}&IF({late_cell}=1," SERVICE LATE"," SERVICES LATE"))'
+            f'&IF({unknown_cell}=0,"",", "&{unknown_cell}&" WITH UNKNOWNS"))')
+
+
+def partial_cost(leave, status, cost):
+    """Counts the rows that the cost total leaves out."""
+    return (f'(COUNTIF({leave},"No date")+COUNTIF({leave},"Check")+COUNTIF({status},"No end date")'
+            f'+SUMPRODUCT(ISTEXT({cost})*({cost}<>"")))')
+
+
 def register_warning(s, row):
     s.put(row, 1, f"=IF(SUMPRODUCT(('{REG}'!$O${F}:$O${E}<>\"\")*('{REG}'!$O${F}:$O${E}<>\"OK\"))=0,"
                   f"\"Register check: no open points\",\"Register check: \"&"
@@ -340,32 +416,39 @@ def register_warning(s, row):
     s.mark(f"A{row}", f'ISNUMBER(SEARCH("attention",$A${row}))')
 
 
-def transition(book, services):
+def transition(book):
     s = Sheet(book, EXIT, "Transition and exit",
-              "The plan as written in the register. Fill in the terms of each transition service; the dates are calculated.",
-              [20, 14, 9, 11, 11, 14, 12, 10, 9, 12, 12, 21, 18, 20])
+              "The plan as written in the service register, with its terms. Nothing to fill in here.",
+              [20, 14, 9, 11, 11, 14, 12, 10, 10, 12, 12, 24, 18, 10, 20],
+              label="Shows the example data until you replace it in the service register.")
     rng = lambda col: f"{col}{XF}:{col}{XE}"
     s.field(5, "Services late", f'=COUNTIF({rng("H")},">0")', False, "0", bold=True)
-    s.field(6, "Extension cost", f'=SUM({rng("J")})', False, MONEY, bold=True)
+    out = partial_cost(rng("G"), rng("L"), rng("J"))
+    s.put(4, 1, "=IF(SUMPRODUCT(--(" + rng("A") + '<>""))=0,"NO SERVICES LISTED",' + verdict("B5", "N6") + ")",
+          size=13, bold=True, height=24)
+    s.field(6, f'=IF({out}=0,"Extension cost","Known cost only")', f'=SUM({rng("J")})', False, MONEY, bold=True)
     s.field(7, "First notice date", first_notice("N", "B5"), False, DATE, bold=True)
     s.field(5, "No exit date", f'=COUNTIF({rng("G")},"No date")+COUNTIF({rng("G")},"Check")', False, "0",
             col=4, span=2, bold=True)
-    s.field(6, "Late, no monthly cost", f'=COUNTIF({rng("J")},"No cost")', False, "0", col=4, span=2, bold=True)
-    s.field(7, "As-of date", f"={AS_OF}", False, DATE, col=4, span=2)
+    s.field(6, "Late, cost unknown", f'=SUMPRODUCT(ISTEXT({rng("J")})*({rng("J")}<>""))', False, "0", col=4, span=2, bold=True)
+    s.field(7, "As-of date", f'=IF(ISNUMBER({AS_OF}),{AS_OF},"Missing")', False, DATE, col=4, span=2)
+    s.field(5, "Next open notice date", next_notice("N", "B5"), False, DATE, col=8, span=3, bold=True)
+    s.field(6, "Notice dates passed", f'=COUNTIF({rng("L")},"Notice date passed")', False, "0", col=8, span=3, bold=True)
+    s.field(7, "Notice days missing", f'=COUNTIF({rng("L")},"Notice days missing")', False, "0", col=8, span=3, bold=True)
+    s.field(5, f"Small margin, {SMALL_MARGIN} days or less", f'=COUNTIF({rng("L")},"Not needed, small margin")', False, "0",
+            col=12, span=2, bold=True)
+    s.field(6, "Services with unknowns", "=" + unknown_count("P"), False, "0", col=12, span=2, bold=True)
+    s.field(7, "No end date", f'=COUNTIF({rng("L")},"No end date")', False, "0", col=12, span=2, bold=True)
     register_warning(s, 8)
     s.head(XF - 1, ["Service", "Transition end", "Notice days", "Monthly cost", "Surcharge if extended",
                     "Minimum extension, months", "Earliest exit", "Days late", "Months billed", "Extension cost",
-                    "Last day to ask", "Extension", "Date set by", "Exit evidence"], 48)
+                    "Last day to ask", "Extension", "Date set by", "Days of margin", "Exit evidence"], 48)
     for i in range(ROWS):
         r, rr, k = XF + i, F + i, CB + i
-        v = services[i] if i < len(services) else None
         s.body(r, 1, f"=IF('{REG}'!A{rr}=\"\",\"\",'{REG}'!A{rr})", False)
-        vals = [day(v["transition_end"]), number(v["notice_days"]), number(v["monthly_cost"]),
-                number(v["surcharge_pct"]) / 100 if v["surcharge_pct"] else None,
-                number(v["min_extension_months"])] if v else [None] * 5
-        for c, (x, fmt) in enumerate(zip(vals, (DATE, "0", MONEY, "0%", "0")), 2):
-            s.body(r, c, x, True, fmt=fmt, align="right" if c == 4 else "center")
-        f = exit_formulas(k, *(f"{c}{r}" for c in "AGBHIK"), [f"{c}{r}" for c in "CDEF"], "I", "L")
+        for c, (src, fmt) in enumerate(zip("PQRST", (DATE, "0", MONEY, "0%", "0")), 2):
+            s.body(r, c, f"=IF('{REG}'!{src}{rr}=\"\",\"\",'{REG}'!{src}{rr})", False, fmt, "right" if c == 4 else "center")
+        f = exit_formulas(k, *(f"{c}{r}" for c in "AGBHIKN"), "I", "L")
         s.body(r, 7, f["exit"], False, DATE, "center")
         s.body(r, 8, f["late"], False, "0", "center")
         s.body(r, 9, f["months"], False, "0", "center")
@@ -373,61 +456,78 @@ def transition(book, services):
         s.body(r, 11, f["ask"], False, DATE, "center")
         s.body(r, 12, f["status"], False)
         s.body(r, 13, f["setby"], False)
-        s.body(r, 14, f"=IF(A{r}=\"\",\"\",IF(N('{REG}'!K{rr})=0,\"No criteria written\","
+        s.body(r, 14, f["margin"], False, "0", "center")
+        s.body(r, 15, f"=IF(A{r}=\"\",\"\",IF(N('{REG}'!K{rr})=0,\"No criteria written\","
                       f"IF(N('{REG}'!L{rr})<'{REG}'!K{rr},\"Open criteria: \"&('{REG}'!K{rr}-N('{REG}'!L{rr})),"
                       f"IF('{REG}'!N{rr}<>\"Yes\",\"Seller's copy remains\",\"Closed\"))))", False)
         s.ws.row_dimensions[r].height = 18
-    s.dates(rng("B"))
-    s.limit(rng("C"), "whole", 0, 9999, "Enter whole days, 0 or more.")
-    s.limit(rng("D"), "decimal", 0, 10 ** 12, "Enter the monthly amount, 0 or more.")
-    s.limit(rng("E"), "decimal", 0, 10, "Enter a percentage, for example 25%.")
-    s.limit(rng("F"), "whole", 1, 120, "Enter whole months, 1 or more.")
     s.mark(f"G{XF}:L{XE}", f'N($H{XF})>0')
-    s.mark(rng("G"), f'OR($G{XF}="No date",$G{XF}="Check")')
-    s.mark(rng("N"), f'$N{XF}="Closed"', good=True)
+    s.mark(f"G{XF}:L{XE}", f'OR($G{XF}="No date",$G{XF}="Check",$L{XF}="No end date")')
+    s.mark(f"L{XF}:L{XE}", f'$L{XF}="Not needed, small margin"', tight=True)
+    s.mark(rng("N"), f'AND(ISNUMBER($N{XF}),N($N{XF})<0)')
+    s.mark(rng("N"), f'AND(ISNUMBER($N{XF}),N($N{XF})<={SMALL_MARGIN})', tight=True)
+    s.mark(rng("O"), f'$O{XF}="Closed"', good=True)
     s.mark("B5", "$B$5>0")
     s.mark("F5:F6", "F5>0")
+    s.mark("F7", 'F7="Missing"')
+    s.mark("K6:K7", "K6>0")
+    s.mark("N6:N7", "N6>0")
+    s.mark("N5", "N5>0", tight=True)
     s.freeze(f"B{XF}", XE)
 
 
 def what_if(book):
     s = Sheet(book, WHATIF, "What if one service slips?",
               "Pick the service, the days it slips and what it would cost to keep the date.",
-              [20, 13, 17, 12, 14, 10, 10, 15, 14, 21, 18])
+              [20, 13, 17, 12, 14, 10, 10, 17, 14, 24, 18, 10])
     rng = lambda col: f"{col}{WF}:{col}{WE}"
     plan = lambda col: f"'{EXIT}'!{col}{XF}:{col}{XE}"
     s.field(5, "Service that slips", "Identity", True, span=2)
     s.field(6, "Days later than its ready date", 21, True, "0", span=2)
     s.field(7, "Cost of keeping the date", 9000, True, MONEY, span=2)
-    s.field(8, "New ready date", f'=IF(COUNTIF({CALCS}!$B${CB}:$B${CB + ROWS - 1},C5)=0,"Not in register",'
+    s.field(8, "New ready date", f'=IF(COUNTIF({CALCS}!$B${CB}:$B${CB + ROWS - 1},C5)=0,"Not in register",IF(NOT(ISNUMBER(C6)),"Days missing",'
                                  f"IF(INDEX({CALCS}!$D${CB}:$D${CB + ROWS - 1},MATCH(C5,{CALCS}!$B${CB}:$B${CB + ROWS - 1},0))>={NO_DATE},"
-                                 f"\"No date\",INDEX({CALCS}!$D${CB}:$D${CB + ROWS - 1},MATCH(C5,{CALCS}!$B${CB}:$B${CB + ROWS - 1},0))))",
+                                 f"\"No date\",INDEX({CALCS}!$D${CB}:$D${CB + ROWS - 1},MATCH(C5,{CALCS}!$B${CB}:$B${CB + ROWS - 1},0)))))",
             False, DATE, span=2)
+    s.field(9, "No exit date or end date", f'=COUNTIF({rng("C")},"No date")+COUNTIF({rng("C")},"Check")+COUNTIF({rng("J")},"No end date")',
+            False, "0", span=2)
+    s.put(4, 1, '=IF(ISNUMBER(C8),' + verdict("H5", "K9") + ',"SLIP NOT APPLIED: "&C8)',
+          size=13, bold=True, height=24)
+    out = partial_cost(rng("C"), rng("J"), rng("H"))
     s.field(5, "Services late after the slip", f'=COUNTIF({rng("F")},">0")', False, "0", col=5, span=3, bold=True)
-    s.field(6, "Extension cost after the slip", f'=SUM({rng("H")})', False, MONEY, col=5, span=3, bold=True)
-    s.field(7, "Added by the slip", f"=H6-'{EXIT}'!B6", False, MONEY, col=5, span=3, bold=True)
+    s.field(6, f'=IF({out}=0,"Extension cost after the slip","Extension cost, known part only")', f'=SUM({rng("H")})', False, MONEY, col=5, span=3, bold=True)
+    s.field(7, f'=IF({out}=0,"Added by the slip","Added by the slip, known part")', f"=H6-'{EXIT}'!B6", False, MONEY, col=5, span=3, bold=True)
     s.field(8, "First notice date", first_notice("O", "H5"), False, DATE, col=5, span=3, bold=True)
-    s.field(9, "Days left to give notice", f'=IF(ISNUMBER(H8),H8-{AS_OF},"")', False, "0", col=5, span=3, bold=True)
-    s.put(11, 1, '=IF(OR(NOT(ISNUMBER(C8)),COUNTIF(' + rng("H") + ',"No cost")>0,COUNTIF(' + rng("B") + ',"No date")'
-                 f'+COUNTIF({rng("B")},"Check")+COUNTIF({rng("C")},"Check")>0),'
-                 '"Cannot compare: a cost, a ready date or the service is missing",'
+    s.field(9, "Days left to give notice", f'=IF(AND(ISNUMBER(H8),ISNUMBER({AS_OF})),H8-{AS_OF},"")', False, "0", col=5, span=3, bold=True)
+    s.field(5, "Next open notice date", next_notice("O", "H5"), False, DATE, col=9, span=2, bold=True)
+    s.field(6, "Notice dates passed", f'=COUNTIF({rng("J")},"Notice date passed")', False, "0", col=9, span=2, bold=True)
+    s.field(7, "Notice days missing", f'=COUNTIF({rng("J")},"Notice days missing")', False, "0", col=9, span=2, bold=True)
+    s.field(8, f"Small margin, {SMALL_MARGIN} days or less", f'=COUNTIF({rng("J")},"Not needed, small margin")', False, "0",
+            col=9, span=2, bold=True)
+    s.field(9, "Services with unknowns", "=" + unknown_count("Q"), False, "0", col=9, span=2, bold=True)
+    s.put(11, 1, '=IF(C8="Days missing","Enter the days the service slips",IF(OR(NOT(ISNUMBER(C8)),' + out + '>0),'
+                 '"Cannot compare: a cost, an exit date, an end date or the service is missing",'
                  'IF(NOT(ISNUMBER(C7)),"Enter the cost of keeping the date to compare",'
-                 'IF(C7<H7,"Keeping the date costs less",IF(C7>H7,"Extending costs less","Both cost the same"))))',
+                 'IF(C7<H7,"Keeping the date costs less",IF(C7>H7,"Extending costs less","Both cost the same"))'
+                 '&IF(K6>0,"; a notice date has passed, so confirm the seller will still extend",'
+                 f'IF(OR(K7>0,COUNTIF({rng("J")},"As-of date missing")>0),'
+                 '"; a notice date is unknown, so confirm the seller will still extend","")))))',
           size=14, bold=True, height=26)
     s.put(12, 1, '=IF(OR(LEFT(A11,6)="Cannot",LEFT(A11,5)="Enter",C7=H7),"",'
                  '"Difference between the two, in your currency:")', height=19)
     s.put(12, 5, '=IF(A12="","",ABS(H7-C7))', bold=True, fmt=MONEY)
     register_warning(s, 13)
-    s.head(WF - 1, ["Service", "Exit in plan", "Exit after slip", "Days moved", "Transition end", "Days late",
-                    "Months billed", "Extension cost", "Last day to ask", "Extension", "Date set by"], 33)
+    s.head(WF - 1, ["Service", "Exit in plan", "Exit after slip", "Days of margin", "Transition end", "Days late",
+                    "Months billed", "Extension cost", "Last day to ask", "Extension", "Date set by", "Days moved"], 33)
     for i in range(ROWS):
         r, x, k = WF + i, XF + i, CB + i
         t = f"'{EXIT}'!"
         s.body(r, 1, f'=IF({t}A{x}="","",{t}A{x})', False)
-        f = exit_formulas(k, *(f"{c}{r}" for c in "ACEFGI"), [f"{t}{c}{x}" for c in "CDEF"], "J", "M")
+        f = exit_formulas(k, *(f"{c}{r}" for c in "ACEFGID"), "J", "M")
         s.body(r, 2, f"={t}G{x}", False, DATE, "center")
         s.body(r, 3, f["exit"], False, DATE, "center")
-        s.body(r, 4, f'=IF(AND(ISNUMBER(B{r}),ISNUMBER(C{r})),C{r}-B{r},"")', False, "0", "center")
+        s.body(r, 4, f["margin"], False, "0", "center")
+        s.body(r, 12, f'=IF(AND(ISNUMBER(B{r}),ISNUMBER(C{r})),C{r}-B{r},"")', False, "0", "center")
         s.body(r, 5, f'=IF(ISNUMBER({t}B{x}),{t}B{x},"")', False, DATE, "center")
         s.body(r, 6, f["late"], False, "0", "center")
         s.body(r, 7, f["months"], False, "0", "center")
@@ -440,7 +540,15 @@ def what_if(book):
     s.limit("C6", "whole", 0, 9999, "Enter whole days, 0 or more.")
     s.limit("C7", "decimal", 0, 10 ** 12, "Enter an amount, 0 or more.")
     s.mark(f"C{WF}:J{WE}", f"N($F{WF})>0")
+    s.mark(f"C{WF}:J{WE}", f'OR($C{WF}="No date",$C{WF}="Check",$J{WF}="No end date")')
+    s.mark(f"J{WF}:J{WE}", f'$J{WF}="Not needed, small margin"', tight=True)
+    s.mark(f"D{WF}:D{WE}", f'AND(ISNUMBER($D{WF}),N($D{WF})<={SMALL_MARGIN})', tight=True)
     s.mark("H5", "$H$5>0")
+    s.mark("C8", 'AND(C8<>"",ISTEXT(C8))')
+    s.mark("C9", "C9>0")
+    s.mark("K6:K7", "K6>0")
+    s.mark("K8", "K8>0", tight=True)
+    s.mark("K9", "K9>0")
     s.mark("H9", "N($H$9)<0")
     s.freeze(None, WE)
 
@@ -458,8 +566,8 @@ def day_one(book):
     s = Sheet(book, "Day 1 readiness", "Day 1 readiness",
               "Only the services the new company cannot work without. One blocking item means Not ready; there is no score.",
               [20, 20, 16, 17, 16, 16, 15, 14, 40])
-    s.field(5, "Day 1", f"={DAY1}", False, DATE, bold=True)
-    s.field(6, "Answer", f'=IF(COUNTA(A{first}:A{last})=0,"",IF(COUNTIF(H{first}:H{last},"Not ready")>0,"Not ready","Ready"))',
+    s.field(5, "Day 1", f'=IF(ISNUMBER({DAY1}),{DAY1},"Missing")', False, DATE, bold=True)
+    s.field(6, "Answer", f'=IF(COUNTA(A{first}:D{last},G{first}:G{last})=0,"Nothing listed",IF(COUNTIF(H{first}:H{last},"Not ready")>0,"Not ready","Ready"))',
             False, bold=True)
     s.field(7, "Blocking items", f'=COUNTIF(H{first}:H{last},"Not ready")', False, "0", bold=True)
     register_warning(s, 8)
@@ -474,13 +582,14 @@ def day_one(book):
         s.body(r, 6, f"=IF(B{r}=\"\",\"\",IFERROR(IF(ISNUMBER(INDEX('{EXIT}'!$B${XF}:$B${XE},{pos(r)})),"
                      f"INDEX('{EXIT}'!$B${XF}:$B${XE},{pos(r)}),\"None\"),\"Not found\"))", False, DATE, "center")
         tested = (f'IF(NOT(ISNUMBER(G{r})),"Not tested by users",IF(G{r}>{AS_OF},"Test is still planned",""))')
-        s.body(r, 9, f'=IF(A{r}="","",IF(OR(B{r}="",E{r}="Not found"),"Not in the service register",'
+        s.body(r, 9, f'=IF(A{r}="",IF(COUNTA(B{r}:D{r},G{r})>0,"What must work is not named",""),'
+                     f'IF(NOT(ISNUMBER($B$5)),"Day 1 date missing",IF(OR(B{r}="",E{r}="Not found"),"Not in the service register",'
                      f'IF(C{r}="Own service",IF(NOT(ISNUMBER(E{r})),"No exit date for the own service",'
                      f'IF(E{r}>$B$5,"Own service is validated after Day 1",{tested})),'
                      f'IF(C{r}="Seller",IF(D{r}<>"Yes","Transition agreement not signed",'
                      f'IF(NOT(ISNUMBER(F{r})),"No transition end date",IF(F{r}<$B$5,"Transition ends before Day 1",{tested}))),'
-                     f'"Decide who runs it"))))', False)
-        s.body(r, 8, f'=IF(A{r}="","",IF(I{r}="","Ready","Not ready"))', False, align="center")
+                     f'"Decide who runs it")))))', False)
+        s.body(r, 8, f'=IF(I{r}<>"","Not ready",IF(A{r}="","","Ready"))', False, align="center")
         s.ws.row_dimensions[r].height = 20
     s.choices(f"B{first}:B{last}", f"='{REG}'!$A${F}:$A${E}")
     s.choices(f"C{first}:C{last}", "Own service,Seller")
@@ -536,10 +645,12 @@ def contracts(book):
          ("Telephone number range", "Phones", "Transfer", "Yes", d(2027, 3, 15), d(2027, 4, 23), "Office manager", None, "Consent letter filed"),
          ("Reporting tool licence", "Reporting archive", "End", "No", None, d(2027, 5, 24), "Applications lead", None, "Check the renewal date before you let it run")],
         (5, 6, 8), 20,
-        f'=IF(A{{r}}="","",IF(ISNUMBER(H{{r}}),"Done",IF(NOT(ISNUMBER(F{{r}})),"No date",'
-        f'IF(F{{r}}<{AS_OF},"Overdue",IF(AND(D{{r}}="Yes",NOT(ISNUMBER(E{{r}}))),"Consent outstanding",'
-        f'IF(F{{r}}<={AS_OF}+30,"Due within 30 days","On plan"))))))',
-        '({a}="Overdue")+({a}="No date")+({a}="Consent outstanding")', "Done", center=(3, 4))
+        f'=IF(A{{r}}="",IF(COUNTA(B{{r}}:I{{r}})>0,"Name missing",""),IF(ISNUMBER(H{{r}}),"Done",'
+        f'IF(ISNA(MATCH(B{{r}},\'{REG}\'!$A${F}:$A${E},0)),"Service not in register",'
+        f'IF(NOT(ISNUMBER(F{{r}})),"No date",IF(NOT(ISNUMBER({AS_OF})),"As-of date missing",'
+        f'IF(F{{r}}<{AS_OF},"Overdue",IF(AND(D{{r}}<>"Yes",D{{r}}<>"No"),"Consent not checked",IF(AND(D{{r}}="Yes",NOT(ISNUMBER(E{{r}}))),"Consent outstanding",'
+        f'IF(F{{r}}<={AS_OF}+30,"Due within 30 days","On plan")))))))))',
+        '({a}<>"")*({a}<>"Done")*({a}<>"On plan")*({a}<>"Due within 30 days")', "Done", center=(3, 4))
     s.choices(f"B{a}:B{z}", f"='{REG}'!$A${F}:$A${E}")
     s.choices(f"C{a}:C{z}", "Transfer,New contract,End")
     s.choices(f"D{a}:D{z}", "Yes,No")
@@ -559,9 +670,10 @@ def access(book):
          ("Seller network engineer", "Seller", "New company: network equipment", "Hand over the office network", "Network engineer", d(2027, 3, 8), None, None),
          ("Seller auditor", "Seller", "Seller: moved user list, read only", "Check who moved", "Infrastructure lead", d(2027, 2, 1), d(2027, 2, 26), d(2027, 2, 26))],
         (6, 7, 8), 20,
-        f'=IF(A{{r}}="","",IF(ISNUMBER(H{{r}}),"Removed",IF(NOT(ISNUMBER(G{{r}})),"No end date",'
-        f'IF(G{{r}}<{AS_OF},"Past end date, remove",IF(E{{r}}="","Not approved",IF(NOT(ISNUMBER(F{{r}})),"No start date",IF(F{{r}}>{AS_OF},"Not started","Active")))))))',
-        '({a}="Past end date, remove")+({a}="No end date")+({a}="Not approved")', "Removed", center=(2,))
+        f'=IF(A{{r}}="",IF(COUNTA(B{{r}}:H{{r}})>0,"Name missing",""),IF(ISNUMBER(H{{r}}),"Removed",'
+        f'IF(NOT(ISNUMBER(G{{r}})),"No end date",IF(NOT(ISNUMBER({AS_OF})),"As-of date missing",'
+        f'IF(G{{r}}<{AS_OF},"Past end date, remove",IF(E{{r}}="","Not approved",IF(NOT(ISNUMBER(F{{r}})),"No start date",IF(F{{r}}>{AS_OF},"Not started","Active"))))))))',
+        '({a}<>"")*({a}<>"Removed")*({a}<>"Active")*({a}<>"Not started")', "Removed", center=(2,))
     s.choices(f"B{a}:B{z}", "Seller,New company,Supplier")
 
 
@@ -598,6 +710,8 @@ def clean(path):
                 data = core.encode()
             elif name == "docProps/app.xml":
                 data = re.sub(rb"<(Company|Manager)>.*?</\1>|<(Company|Manager)/>", b"", data)
+                # Sheet and print-area labels in the language of the Windows that built the file.
+                data = re.sub(rb"<(HeadingPairs|TitlesOfParts)>.*?</\1>", b"", data, flags=re.S)
             elif name == "xl/workbook.xml":
                 data = re.sub(rb"<mc:AlternateContent.*?</mc:AlternateContent>", b"", data, flags=re.S)
                 data = re.sub(rb"<xr:revisionPtr[^>]*/>", b"", data)
@@ -623,7 +737,7 @@ def main():
     book.remove(book.active)
     read_me(book)
     register(book, services)
-    transition(book, services)
+    transition(book)
     what_if(book)
     day_one(book)
     contracts(book)
