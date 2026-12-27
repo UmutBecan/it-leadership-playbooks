@@ -82,9 +82,9 @@ Exit codes: `0` FITS, `1` AT RISK, `2` DOES NOT FIT, `3` bad input (for example 
 
 How the numbers are decided:
 
-- **Order.** Units sort by tier (T0 first), then wave, from the tolerance matrix, then largest item first. A unit missing from the matrix runs last and the verdict is at best AT RISK. The matrix's `Example:` prefix is ignored when matching names.
+- **Order.** Units sort by wave, then by tier with the most tolerant first (T3 down to T0), both from the tolerance matrix, then largest item first. A unit without a tier or a wave runs after those. A unit missing from the matrix runs last and the verdict is at best AT RISK. A unit with several service rows is planned by its strictest row: the lowest tier, the smallest maximum outage and the latest wave found in any of them. Remove rows for services that do not move in this window from the copy you give the tool. The matrix's `Example:` prefix is ignored when matching names.
 - **Latest go/no-go = window end - rollback duration - MX TTL.** After that time a rollback can no longer finish, and the old MX value could not be back in resolvers' caches, before the window ends. Transfer plus validation must end before it; the gap is the slack.
-- **Verdict.** DOES NOT FIT: negative slack, a window shorter than validation + rollback + TTL, or one item alone longer than the window. AT RISK: slack under the safety margin (a percentage of transfer time), a unit not in the matrix, or a rollback (rollback time + TTL) longer than a unit's maximum outage. Otherwise FITS.
+- **Verdict.** DOES NOT FIT: negative slack, a window shorter than validation + rollback + TTL, or one item alone longer than the window. AT RISK: slack under the safety margin (a percentage of transfer time), a unit not in the matrix, a tier T0 unit in the plan (it needs a parallel run, not a cutover window), or a rollback (rollback time + TTL) longer than a unit's maximum outage. Otherwise FITS.
 
 **Feeding the runbook.** Copy the `Latest go/no-go` time into the [cutover runbook](../../templates/cutover-runbook-template.md) line `Point of no return` as the hard limit for `Time:`, name the decision maker in `Decision by:`, and paste the `--markdown` table under the steps. Most teams will set the working decision time earlier than the computed latest time; the tool tells you where the cliff is, not where you want to stand.
 

@@ -7,6 +7,9 @@ Keep a Changelog format; Semantic Versioning for tagged releases. Dates are Euro
 - Templates: major incident runbook and post-incident review.
 - Diagram of the weekend migration with the file for each step, in the README and the kit.
 - Cutover runbook: the go/no-go decision comes before the switch, as the migration kit says, and a check follows the switch.
+### Fixed
+- Migration window planner: units run by wave, then tolerant tiers before strict ones, as the project migration method says; before, T0 units ran first. A T0 unit in the plan now gives a warning, so the verdict is at best AT RISK.
+- Migration window planner: a unit with several rows in the tolerance matrix is planned by its strictest values. Before, the last row replaced the others.
 ### Removed
 - Compiled Python files (`__pycache__`), which held absolute paths from the author's machine; a `.gitignore` keeps them out.
 ### Changed
