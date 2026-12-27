@@ -1,6 +1,6 @@
 # Running a full disaster recovery test: method and checklist
 
-*The method comes from coordinating full failover and fail-back tests.*
+*Written from my own experience of full failover and fail-back testing. No organization, supplier or system is described; the examples are generic.*
 
 ## Why test
 

@@ -25,7 +25,7 @@ Mail is on its own path after the directory and was usable after 75 minutes. Mak
 ## Decision requested from management
 
 - **Approve:** prepare and review the network changes before a disaster, so that this step takes 10 minutes instead of 35. Then repeat the test.
-- **Why this step:** it is the only one that ran over its plan, and preparing it saves 25 minutes. That leaves 15 minutes to spare for the ERP.
+- **Why this step:** it is the only step on the ERP path that ran over its plan, and preparing it saves 25 minutes. That leaves 15 minutes to spare for the ERP.
 - **Not now:** faster storage. The database step ran to plan, and a 10-minute gain there would only just reach the target.
 - **Also needed:** a named verifier for the document archive, and its last good copy recorded. Until then, nobody can say that the archive is recoverable.
 - **If nothing changes:** the business accepts a recovery time of 130 minutes or more for the ERP, and says so in writing.

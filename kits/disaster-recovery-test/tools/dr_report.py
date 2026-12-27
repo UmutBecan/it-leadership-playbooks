@@ -18,7 +18,7 @@ from graphlib import TopologicalSorter
 from pathlib import Path
 
 from dr_order import (INPUT_ERROR, InputError, Parser, emit, find_loop, graph, lookalikes, minutes,
-                      read_systems, read_table, suggestion, table, use_utf8)
+                      read_systems, read_table, suggestion, table, unlisted_hosts, use_utf8)
 
 LATE_ENTRY_MINUTES = 60
 LOG_COLUMNS = {
@@ -125,6 +125,9 @@ def add_plan(rows, systems, notes):
                 notes.append(f"{r['name']}: the log says {label} {r[field]:g} min, the system list says "
                              f"{s[field]:g} min. The system list is used.")
             r[field] = r[field] if s[field] is None else s[field]
+    for s, host in unlisted_hosts(systems):
+        notes.append(f"{s['name']} runs on host {host}, which is not in the system list; "
+                     f"waiting times do not include it.{suggestion(host, set(plan) - {s['name']})}")
     for s in systems:
         for d in s["deps"]:
             if d not in plan:
@@ -174,14 +177,23 @@ def verdict(rows):
         parts.append("; ".join(missed))
     if open_:
         parts.append("not proven: " + ", ".join(open_))
+    targets = any(r["rto"] is not None or r["rpo"] is not None for r in rows)
     if not rows:
         parts.append("not proven: the log has no systems in it")
-    elif all(r["rto"] is None and r["rpo"] is None for r in rows):
+    elif not targets:
         parts.append("not proven: no targets are set, so nothing can be met")
-    if not parts:
-        return 0, "All targets were met and every system was validated."
+    unnamed = [r["name"] for r in rows if no_verifier(r)]
+    if unnamed:
+        parts.append("Validated, but no verifier named: " + ", ".join(unnamed))
+    if not missed and not open_ and targets:
+        return 0, ("All targets were met. " + parts[0] + "." if unnamed else
+                   "All targets were met and every system was validated.")
     text = ". ".join(p[0].upper() + p[1:] for p in parts) + "."
     return (1 if missed else 2), text
+
+
+def no_verifier(r):
+    return r["validated"] is not None and not r["verifier"]
 
 
 def over(r):
@@ -197,7 +209,9 @@ def ready_time(r):
 def timeline(rows, systems, change=None):
     """name -> finish, waited, slowest dependency. With `change` (name -> minutes), recalculated.
 
-    Each step keeps its measured length and its measured gap after its slowest dependency.
+    Each step keeps its measured length and its measured gap after its slowest dependency. If it
+    started before that dependency was ready, moving the dependency tells little about it: it never
+    starts before the declaration, and it and everything after it are marked 'uncertain'.
     """
     by_name = {r["name"]: r for r in rows}
     deps = {n: [d for d in ds if d in by_name] for n, ds in graph(systems).items() if n in by_name}
@@ -206,14 +220,16 @@ def timeline(rows, systems, change=None):
         r, before = by_name[name], deps.get(name, [])
         measured, done = [ready_time(by_name[d]) for d in before], ready_time(r)
         if None in (r["start"], done) or None in measured:
-            out[name] = {"finish": None, "waited": None, "after": None}
+            out[name] = {"finish": None, "waited": None, "after": None, "uncertain": False}
             continue
         waited = r["start"] - max(measured, default=0)
         length = (change or {}).get(name, done - r["start"])
         new = [out[d]["finish"] for d in before]
-        finish = None if None in new else round(max(new, default=0) + waited + length, 4)
+        finish = None if None in new else round(max(max(new, default=0) + waited, 0) + length, 4)
+        moved = finish is not None and max(new, default=0) != max(measured, default=0)
         after = max(before, key=lambda d: ready_time(by_name[d]), default=None)
-        out[name] = {"finish": finish, "waited": round(waited, 4), "after": after}
+        out[name] = {"finish": finish, "waited": round(waited, 4), "after": after,
+                     "uncertain": (waited < 0 and moved) or any(out[d]["uncertain"] for d in before)}
     return out
 
 
@@ -295,8 +311,12 @@ def what_if_rows(rows, new):
             result = "Still not confirmed"
         elif r["rto"] is None:
             result = "No target"
+        elif new[r["name"]]["uncertain"]:
+            result = "Not certain, because of an early start"
+        elif after <= r["rto"]:
+            result = "Would meet the target"
         else:
-            result = "Would meet the target" if after <= r["rto"] else "Would still miss the target"
+            result = "Would still miss the target" if r["rto_result"] == "Missed" else "Would miss the target"
         out.append((r["name"], num(r["rto"]) or "none", num(before), num(after), result))
     return out
 
@@ -335,17 +355,26 @@ def build(rows, systems, changes, notes):
     actions = []
     if changes:
         new = timeline(rows, systems, changes)
+        results = what_if_rows(rows, new)
+        broken = [row for row in results if row[-1] == "Would miss the target"]
+        remarks = [f"{n} started before {line[n]['after']} was ready, so its calculated time, and that of every "
+                   "system after it, is not certain." for n in new if new[n]["uncertain"] and line[n]["waited"] < 0]
+        if broken:
+            remarks.append("This change would break a target that was met: "
+                           + ", ".join(f"{row[0]}, {row[3]} min against {row[1]}" for row in broken) + ".")
         said = "; ".join(f"{n} takes {num(m)} min instead of "
                          f"{num(ready_time(by_name[n]) - by_name[n]['start'])}" for n, m in changes.items())
         sections.append(("What if", f"Calculated, not tested: {said}. All other steps keep their measured "
                          "length.", ("System", "Target", "Measured", "Calculated", "Result"),
-                         what_if_rows(rows, new), []))
-        would_meet = {row[0] for row in what_if_rows(rows, new) if row[-1] == "Would meet the target"}
+                         results, remarks))
+        would_meet = {row[0] for row in results if row[-1] == "Would meet the target"}
         fixed = [r for r in missed if r["name"] in would_meet]
         if fixed:
             actions.append((f"Decide whether to make this change: {said}. By calculation "
                             + ", ".join(f"{r['name']} would be usable after {num(new[r['name']]['finish'])} min"
-                                        for r in fixed) + ". Repeat the test to prove it.", "", ""))
+                                        for r in fixed) + "."
+                            + (f" {', '.join(row[0] for row in broken)} would then miss its target." if broken else "")
+                            + " Repeat the test to prove it.", "", ""))
             missed = [r for r in missed if r not in fixed]
     actions += [(f"{r['name']}: shorten its path by at least {over(r).removeprefix('at least ')} min, or have the business accept "
                  "a longer target", "", "") for r in missed]
@@ -354,6 +383,8 @@ def build(rows, systems, changes, notes):
     actions += [(f"{r['name']}: name a verifier and repeat the check" if not r["verifier"] else
                  f"{r['name']}: repeat the check with {r['verifier']}", "", "")
                 for r in bad if not r["failed"]]
+    actions += [(f"{r['name']}: record who verified it, or repeat the check with a named verifier", "", "")
+                for r in good if no_verifier(r)]
     actions += [(f"{r['name']}: data loss was above target; copy more often, or change the target", "", "")
                 for r in rows if r["rpo_result"] == "Missed"]
     actions += [(f"{r['name']}: record the time of the last good copy in the next test", "", "")
@@ -398,7 +429,7 @@ def main(argv=None):
     ap.add_argument("--what-if", action="append", default=[], metavar="NAME=MIN",
                     help="recalculate with another length for one step (repeatable; needs --systems)")
     ap.add_argument("--time-format", help='for logs saved by a spreadsheet, e.g. "%%d.%%m.%%Y %%H:%%M"')
-    ap.add_argument("--encoding", default="utf-8-sig", help="for example cp1254; default UTF-8")
+    ap.add_argument("--encoding", default="utf-8-sig", help="for files that are not UTF-8, for example cp1254")
     ap.add_argument("--title", default="Disaster recovery test report")
     ap.add_argument("--markdown", action="store_true")
     ap.add_argument("--output", metavar="FILE", help="write a new file instead of printing")

@@ -1,6 +1,6 @@
 # Start-up order
 
-**Order: VALID, with 1 gap(s) in the plan.** Start a wave only after every check in the wave before it has passed.
+**Order: VALID, with 1 gap(s) in the plan.** Start a system when everything it depends on has passed its check. A wave lists systems that can start together.
 
 | Wave | System | Owner | Minutes | Working means | Verifier |
 |---|---|---|---|---|---|

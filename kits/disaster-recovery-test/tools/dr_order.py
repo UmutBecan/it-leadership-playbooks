@@ -44,19 +44,28 @@ class InputError(Exception):
 
 # --- reading ---------------------------------------------------------------
 
+def decode(path, data, encoding):
+    """UTF-8 first, `encoding` only if that fails: one command may read files saved differently."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):  # what '>' writes in Windows PowerShell 5.1
+        encoding = "utf-16"
+    elif b"\0" not in data:  # zero bytes: UTF-16 without a mark
+        try:
+            return data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            pass
+    try:
+        return data.decode(encoding)
+    except (UnicodeDecodeError, LookupError) as e:
+        raise InputError(f"{path}: cannot be read as {encoding}. Save it as UTF-8, or name its "
+                         f"encoding, for example --encoding cp1254 ({e})")
+
+
 def read_table(path, columns, encoding="utf-8-sig"):
     """Read a comma, semicolon or tab separated file. Returns (rows, delimiter).
 
     Each row maps the field names in `columns` to text, plus 'line'. Fields without a column are ''.
     """
-    data = Path(path).read_bytes()
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):  # what '>' writes in Windows PowerShell 5.1
-        encoding = "utf-16"
-    try:
-        text = data.decode(encoding)
-    except (UnicodeDecodeError, LookupError) as e:
-        raise InputError(f"{path}: cannot be read as {encoding}. Save it as UTF-8, or name its "
-                         f"encoding, for example --encoding cp1254 ({e})")
+    text = decode(path, Path(path).read_bytes(), encoding)
     first = text.split("\n", 1)[0]
     delimiter = max(",;\t", key=lambda d: len(next(csv.reader([first], delimiter=d), [])))
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
@@ -112,6 +121,8 @@ def read_systems(path, encoding="utf-8-sig"):
             r[field] = minutes(r[field], f"{at}, {field}")
         parts = (p.strip() for p in re.split(r"[;|]", r["depends"]))
         r["deps"] = list(dict.fromkeys(p for p in parts if p.casefold() not in NO_DEPENDENCY))
+        if r["host"].casefold() in NO_DEPENDENCY:
+            r["host"] = ""
         if r["host"] in names and r["host"] not in r["deps"]:
             r["deps"].append(r["host"])  # a virtual machine needs its host
     return rows, delimiter
@@ -162,11 +173,22 @@ def problems(systems, assumed=()):
             if d not in names and d not in assumed:
                 hint = suggestion(d, names) or (" Separate several names with ; or |." if "," in d else "")
                 out.append(f"Line {s['line']}: '{s['name']}' depends on '{d}', which is not in the list.{hint}")
+    for s, host in unlisted_hosts(systems, assumed):
+        hint = suggestion(host, names - {s["name"]})
+        if hint:
+            out.append(f"Line {s['line']}: '{s['name']}' runs on host '{host}', which is not in the list.{hint} "
+                       f"If it is another host that already runs, add --assume-running \"{host}\".")
     loop = find_loop(graph(systems))
     if loop:
         out.append("Loop: " + " needs ".join(loop) + ". Nothing in it can start first. "
                    "There may be more loops; fix this one and run again.")
     return out
+
+
+def unlisted_hosts(systems, assumed=()):
+    """(system, host) where the host is not in the list, so the order cannot include it."""
+    names = {s["name"] for s in systems}.union(assumed)
+    return [(s, s["host"]) for s in systems if s["host"] and s["host"] not in names and s["host"] not in s["deps"]]
 
 
 def graph(systems):
@@ -202,19 +224,40 @@ def chains(systems):
     return out
 
 
-def gaps(systems, chain):
-    """What is missing from the plan, in sentences."""
+def wave_times(systems, order):
+    """name -> minutes and what is unknown, if each wave waits for the whole wave before it."""
+    by_name, out, elapsed, unknown = {s["name"]: s for s in systems}, {}, 0, set()
+    for wave in order:
+        own = {n: by_name[n]["minutes"] for n in wave}
+        for n in wave:
+            out[n] = {"minutes": round(elapsed + (own[n] or 0), 4),
+                      "unknown": unknown | ({n} if own[n] is None else set())}
+        elapsed += max(m or 0 for m in own.values())
+        unknown = unknown | {n for n in wave if own[n] is None}
+    return out
+
+
+def gaps(systems, chain, assumed=(), timed=None, limit=None):
+    """What is missing from the plan, in sentences. `timed` is given when --max-parallel sets the times."""
     out = []
     for field, label in (("owner", "No owner"), ("check", "No check that proves it works"),
                          ("verifier", "No verifier")):
         missing = [s["name"] for s in systems if not s[field]]
         if missing:
             out.append(f"{label}: {', '.join(missing)}.")
+    on_host = {}
+    for s, host in unlisted_hosts(systems, assumed):
+        on_host.setdefault(host, []).append(s["name"])
+    out += [f"Host '{host}' is not in the list, so it is not part of this order. It runs: {', '.join(names)}."
+            for host, names in on_host.items()]
     for s in systems:
-        c = chain[s["name"]]
+        c = (timed or chain)[s["name"]]
         if s["rto"] is None:
             continue
-        if c["minutes"] > s["rto"]:
+        if timed and c["minutes"] > s["rto"]:
+            out.append(f"{s['name']}: the target of {s['rto']:g} min cannot be met in this order, with at most "
+                       f"{limit} at a time. It is usable after {c['minutes']:g} min at the earliest.")
+        elif c["minutes"] > s["rto"]:
             out.append(f"{s['name']}: the target of {s['rto']:g} min cannot be met. Its chain needs at "
                        f"least {c['minutes']:g} min: {' > '.join(c['path'])}.")
         elif c["unknown"]:
@@ -238,7 +281,7 @@ def table(header, rows):
     return [line(header), "|" + "---|" * len(header)] + [line(r) for r in rows]
 
 
-def facts(systems, chain, assumed):
+def facts(systems, chain, assumed, timed=None):
     """Longest chain, spare time against each target, shared dependencies."""
     top = max(chain.values(), key=lambda c: c["minutes"])
     unknown = [s["name"] for s in systems if s["minutes"] is None]
@@ -247,9 +290,10 @@ def facts(systems, chain, assumed):
     if unknown:
         out.append(f"INCOMPLETE: minutes are unknown for {', '.join(unknown)}; the real total is higher.")
     for s in systems:
-        c = chain[s["name"]]
+        c = (timed or chain)[s["name"]]
         if s["rto"] is not None and not c["unknown"] and c["minutes"] <= s["rto"]:
-            out.append(f"{s['name']}: target {s['rto']:g} min, chain {c['minutes']:g} min, "
+            needs = f"usable after {c['minutes']:g} min in this order" if timed else f"chain {c['minutes']:g} min"
+            out.append(f"{s['name']}: target {s['rto']:g} min, {needs}, "
                        f"{s['rto'] - c['minutes']:g} min to spare on paper.")
     used = {s["name"]: sum(s["name"] in c["needs"] for c in chain.values()) - 1 for s in systems}
     for name in sorted(used, key=used.get, reverse=True)[:3]:
@@ -260,12 +304,18 @@ def facts(systems, chain, assumed):
     return out
 
 
-def render(systems, order, chain, gap_list, assumed, shutdown, markdown):
+def render(systems, order, chain, gap_list, assumed, shutdown, markdown, timed=None):
     by_name = {s["name"]: s for s in systems}
     verdict = "VALID, no gaps found" if not gap_list else f"VALID, with {len(gap_list)} gap(s) in the plan"
     title = "Shutdown order" if shutdown else "Start-up order"
-    rule = ("Stop a wave only after the wave before it is down." if shutdown else
-            "Start a wave only after every check in the wave before it has passed.")
+    if timed:  # the limit holds only if the waves stay apart
+        rule = ("Stop a wave only after the wave before it is down." if shutdown else
+                "Start a wave only after every check in the wave before it has passed.")
+    else:
+        rule = ("Stop a system when everything that depends on it is down. A wave lists systems that can "
+                "stop together." if shutdown else
+                "Start a system when everything it depends on has passed its check. A wave lists systems "
+                "that can start together.")
     if shutdown:
         order = [w[::-1] for w in order[::-1]]
     header = ("Wave", "System", "Owner") + (() if shutdown else ("Minutes", "Working means", "Verifier"))
@@ -275,7 +325,7 @@ def render(systems, order, chain, gap_list, assumed, shutdown, markdown):
             row = (n, s["name"], s["owner"] or "MISSING")
             rows.append(row if shutdown else row + (shown(s["minutes"]), s["check"] or "MISSING",
                                                     s["verifier"] or "MISSING"))
-    notes = [] if shutdown else facts(systems, chain, assumed)
+    notes = [] if shutdown else facts(systems, chain, assumed, timed)
     if markdown:
         out = [f"# {title}", "", f"**Order: {verdict}.** {rule}", ""] + table(header, rows)
         for heading, items in (("Time and shared dependencies", notes), ("Gaps to close before test day", gap_list)):
@@ -339,7 +389,7 @@ def main(argv=None):
     ap.add_argument("--max-parallel", type=int, metavar="N", help="start at most N systems at the same time")
     ap.add_argument("--assume-running", action="append", default=[], metavar="NAME",
                     help="a dependency outside this plan that is already running (repeatable)")
-    ap.add_argument("--encoding", default="utf-8-sig", help="for example cp1254; default UTF-8")
+    ap.add_argument("--encoding", default="utf-8-sig", help="for files that are not UTF-8, for example cp1254")
     ap.add_argument("--output", metavar="FILE", help="write a new file instead of printing")
     ap.add_argument("--shutdown", action="store_true", help="show the shutdown order")
     g = ap.add_mutually_exclusive_group()
@@ -356,14 +406,17 @@ def main(argv=None):
         if found:
             print("\n".join(["ORDER: NOT VALID, no order was made", ""] + [f"  - {p}" for p in found]))
             return 2
-        order, chain = waves(graph(systems), a.max_parallel), chains(systems)
-        gap_list = gaps(systems, chain)
+        limit = a.max_parallel if a.max_parallel and a.max_parallel < len(systems) else None
+        order, chain = waves(graph(systems), limit), chains(systems)
+        timed = wave_times(systems, order) if limit else None
+        gap_list = gaps(systems, chain, a.assume_running, timed, limit)
         if a.log_template:
             emit(log_template(systems, order, delimiter), a.output)
             for item in gap_list:
                 sys.stderr.write(f"gap: {item}\n")
         else:
-            emit(render(systems, order, chain, gap_list, a.assume_running, a.shutdown, a.markdown), a.output)
+            emit(render(systems, order, chain, gap_list, a.assume_running, a.shutdown, a.markdown,
+                        timed), a.output)
         return 1 if gap_list else 0
     except (InputError, OSError) as e:
         sys.stderr.write(f"error: {e}\n")
