@@ -72,11 +72,15 @@ In the workbook, clear the yellow cells and fill in yours. It holds 10 people, 1
 
 **An empty figure is unknown, not zero.** Write `0` when there is none. The script names the empty cell and gives no result. The workbook says `CHECK INPUT` instead of a verdict, shows `Unknown` in every figure that depends on the cell, and says which sheet to correct. If you run the script without `--backlog`, it still answers whether the week fits, and shows waiting tickets as a minimum (`>=30`).
 
-**People are matched by name, not by order.** The names at the top of the Coverage sheet, or the columns of `skills.csv`, must be the same as the names in the people list. You can sort the people. If you replace somebody, change the name in both places and check that person's marks. A name without a match is reported and there is no verdict until you correct it.
+**People are matched by name, not by order.** The names at the top of the Coverage sheet, or the columns of `skills.csv`, must be the same as the names in the people list. If you replace somebody, change the name in both places and check that person's marks. A name without a match is reported and there is no verdict until you correct it.
+
+**Use only the yellow rows.** The sheets are protected without a password, so rows cannot be added or deleted and formulas cannot be overwritten. If you unprotect a sheet (Review, Unprotect Sheet), the workbook still compares the rows you filled in with the rows it calculated. When a row is added, deleted or written outside the list, or a cell holds an error value, Result says `CHECK INPUT` and names the sheet, for example `Demand: 5 rows filled, 4 calculated: use yellow rows`. Copy cells, or paste values; do not cut or drag them.
+
+**To sort a list,** first select all its yellow cells: `A5:G14` on People, `A5:D16` on Demand or `A6:L20` on Coverage. Then choose Data, Sort, and clear "My data has headers". Excel refuses to sort when the selection includes other cells.
 
 List at least one `queue` row with a number and minutes, and at least one task. The kit needs the minutes to turn hours into tickets.
 
-Files saved by Excel with semicolons and decimal commas are accepted. `--swing 30` moves each assumption by 30% instead of 20%, `--markdown` prints a table to paste, and `--json` gives all figures.
+Files saved by Excel with semicolons and decimal commas are accepted. In such a file, `1.200` could mean 1200 or 1.2, so the script stops and asks you to write it without a thousands separator. `--swing 30` moves each assumption by 30% instead of 20%, `--markdown` prints a table to paste, and `--json` gives all figures.
 
 Exit codes: `0` fits, `1` tight (one assumption alone can change the answer) or a critical task without two people here, `2` does not fit, `3` input error.
 
@@ -103,6 +107,6 @@ Take handling minutes from your own ticket records. The minutes in the sample ar
 
 ## Checked with
 
-The workbook results were calculated by desktop Excel 2021 on Windows and compared with the script and with a calculation by hand in [the tests](../../tests/test_support_team_week.py). [More tests](../../tests/test_support_team_week_unknowns_excel.py) empty, misspell or reorder one input at a time and check that the workbook does not give a verdict it cannot support. Other spreadsheet programs were not tested. [`build/`](build/) holds the script that makes the workbook; you need it only to change the design.
+The workbook results were calculated by desktop Excel 2021 on Windows and compared with the script and with a calculation by hand in [the tests](../../tests/test_support_team_week.py). [More tests](../../tests/test_support_team_week_unknowns_excel.py) empty, misspell or reorder one input at a time and check that the workbook does not give a verdict it cannot support. [A third set](../../tests/test_support_team_week_rows_excel.py) inserts, deletes, moves and sorts rows in Excel, with and without the protection. Other spreadsheet programs were not tested. [`build/`](build/) holds the script that makes the workbook; you need it only to change the design.
 
 Related: [ITSM and service desk](../../playbooks/itsm-and-service-desk.md), [IT KPI catalog](../../playbooks/it-kpi-catalog.md).

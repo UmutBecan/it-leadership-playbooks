@@ -28,6 +28,7 @@ import csv
 import io
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -88,6 +89,9 @@ def number(row, col, where, sep=",", maximum=None):
     if text == "":
         raise PlanError(f"{where}: {col} is empty. Write 0 if there is none.")
     if sep != ",":
+        if re.fullmatch(r"[+-]?[1-9]\d{0,2}([.,]\d{3})+", text):  # 1.200 may be 1200 or 1.2: do not guess
+            raise PlanError(f"{where}: {col} can be read in two ways: {text!r}. Write it without a thousands separator, "
+                            "and with one or two decimals.")
         text = text.replace(",", ".")  # decimal comma, only when it cannot be the separator
     try:
         v = float(text)

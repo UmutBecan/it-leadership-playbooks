@@ -22,8 +22,8 @@ from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import DataBarRule, FormulaRule
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter as L
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
+from openpyxl.utils import column_index_from_string, get_column_letter as L
 from openpyxl.worksheet.datavalidation import DataValidation
 
 KIT = Path(__file__).resolve().parent.parent
@@ -46,6 +46,34 @@ PEOPLE_OK, DEMAND_OK, QUEUE_OK = 'People!$L$15="OK"', 'Demand!$C$18="OK"', 'Dema
 SWING_OK, EXTERNAL_OK, NAMES_OK = 'Assumptions!$C$4="OK"', 'Options!$C$4="OK"', 'LEFT(Coverage!$A$3,2)="OK"'
 HOURS_OK = f"{PEOPLE_OK},{DEMAND_OK}"
 WARN_PROJECT = "Project hours are more than the hours left"
+
+# The sheets are protected, without a password, and only the yellow cells are open. Somebody may still
+# unprotect a sheet, so every check also compares the rows filled in with the rows calculated.
+LAST_ROW = 1000
+ERROR = "Error value in a cell: clear it or undo"
+SHAPE = "Rows or columns added or deleted: undo it"
+N = DEMAND_ROWS + 2
+LIST_OK = (f'ROWS(Assumptions!$G$7:$G${6 + N})={N},ROWS(Assumptions!$C$26:$C${25 + N})={N},'
+           f'COUNTIF(Assumptions!$G$7:$G${6 + N},"?*")=COUNT(Assumptions!$C$26:$C${25 + N}),'
+           'COUNTIF(Assumptions!$B$26:$B$37,">0")=COUNTIF(Demand!$E$5:$E$16,">0")')
+PAGE_OK = 'ROWS($B$7:$B$20)=14,ROWS($D$7:$D$22)=16,COUNTIF($B$7:$H$22,"Unknown")=0'
+
+
+def filled(first, last, top, bottom, own=0):
+    """Rows with anything in these columns. Whole columns, so that no edit can make the range smaller."""
+    cols = [L(i) for i in range(column_index_from_string(first), column_index_from_string(last) + 1)]
+    line = "&".join(f"INDEX(${c}:${c},{top}):INDEX(${c}:${c},{bottom})" for c in cols)
+    return f'(SUMPRODUCT(--(TRIM({line})<>""))-{own})'
+
+
+def lost(entered, done, otherwise):
+    """Rows somebody filled in that the workbook does not calculate."""
+    return (f'IF({entered}<{done},"{SHAPE}",IF({entered}>{done},{entered}&" rows filled, "&{done}'
+            f'&" calculated: use yellow rows",{otherwise}))')
+
+
+def no_errors(name):
+    return f"SUMPRODUCT(--ISERROR(INDEX({name}!$A:$A,1):INDEX({name}!$Q:$Q,{LAST_ROW})))=0"
 
 thin = Side(style="thin", color=LINE)
 BOX = Border(left=thin, right=thin, top=thin, bottom=thin)
@@ -85,6 +113,7 @@ def cell(ws, ref, value=None, kind="text", fmt=None, bold=False, align=None, wra
         c.border = BOX
     if kind == "input":
         c.fill = fill(INPUT_FILL)
+        c.protection = Protection(locked=False)
     elif kind == "head":
         c.fill = fill(HEAD_FILL)
         c.font = Font(name="Arial", size=size, bold=True, color="FFFFFF")
@@ -105,6 +134,7 @@ def merged(ws, area, value, **kw):
         for row in ws[area]:
             for x in row:
                 x.border = BOX
+                x.protection = Protection(locked=kw["kind"] != "input")
     return c
 
 
@@ -126,6 +156,8 @@ def sheet(wb, name, title, sub, widths, area):
     ws.oddFooter.left.text = "Delivered with invented example figures"
     ws.oddFooter.right.text = "&A"
     ws.print_area = area
+    ws.protection.sheet = True               # no password; False below means "allowed"
+    ws.protection.sort = ws.protection.formatColumns = False
     return ws
 
 
@@ -182,7 +214,7 @@ def choice(ws, area, options, message):
 
 def people_sheet(wb):
     ws = sheet(wb, "People", "People and hours", NOTE,
-               [22, 11, 11, 13, 11, 12, 12, 12, 13, 12, 13, 42, 12], "A1:M19")
+               [22, 11, 11, 13, 11, 12, 12, 12, 13, 12, 13, 47, 12], "A1:M19")
     heads(ws, 4, ["Person or role", "Contract hours", "Leave this week", "Meetings and admin, %",
                   "Project hours", "Leave next week", "Project next week", "Here this week, h",
                   "For support this week, h", "Here next week, h", "For support next week, h", "Check", "On the Coverage sheet?"], 46)
@@ -217,13 +249,16 @@ def people_sheet(wb):
     cell(ws, f"D{t}", None, "total")
     cell(ws, f"M{t}", None, "total")
     wrong = f'SUMPRODUCT((L5:L{end}<>"")*(L5:L{end}<>"OK")*(L5:L{end}<>"{WARN_PROJECT}"))'
-    cell(ws, f"L{t}", f'=IF({wrong}>0,"Rows to correct: "&{wrong},IF(COUNTIF(L5:L{end},"?*")=0,"No person entered",'
-         f'IF(SUM(B5:B{end})=0,"No contract hours","OK")))', "total")
+    entered = (f'({filled("A", "G", "ROW($A$4)+1", f"ROW($A${t})-1")}+'
+               f'{filled("A", "G", f"ROW($A${t})+1", LAST_ROW, 3)})')         # 3 notes below the team line
+    rest = (f'IF(COUNTIF(L5:L{end},"?*")=0,"No person entered",IF(SUM(B5:B{end})=0,"No contract hours","OK"))')
+    cell(ws, f"L{t}", f'=IFERROR(IF(ROWS(L5:L{end})<>{PEOPLE_ROWS},"{SHAPE}",IF({wrong}>0,"Rows to correct: "&{wrong},'
+         + lost(entered, f"(COUNT(H5:K{end})/4)", rest) + f')),"{ERROR}")', "total")
     cell(ws, "A17", "Plans hours only. Use roles or labels instead of names, and never write the reason for leave. "
                     "Do not use these figures to rate or rank people.")
     cell(ws, "A18", "Hours for support = (contract - leave) x (1 - meetings and admin share) - project hours.")
-    cell(ws, "A19", "Coverage finds its marks by the name in column A, so the order of the people does not matter. "
-                    "If you rename or replace somebody, change the name on Coverage too.")
+    cell(ws, "A19", "Coverage finds its marks by the name in column A, so you can sort the people: select "
+                    f"A5:G{end} first. If you rename or replace somebody, change the name on Coverage too.")
     at_least(ws, f"B5:C{end}")
     at_least(ws, f"E5:G{end}")
     at_least(ws, f"D5:D{end}", 1)
@@ -266,10 +301,14 @@ def demand_sheet(wb):
         cell(ws, f"A{r}", label, "total" if kind == "total" else "calc")
         cell(ws, f"B{r}", v, kind, fmt, align="right")
     wrong = 'SUMPRODUCT((F5:F16<>"")*(F5:F16<>"OK"))'
-    merged(ws, "C18:F18", f'=IF({wrong}>0,"Rows to correct: "&{wrong},IF(COUNTIF(F5:F16,"?*")=0,"No work entered",'
-           'IF(SUMIFS(E5:E16,B5:B16,"Queue")=0,"Enter at least one queue row with a number and minutes","OK")))', kind="calc")
-    merged(ws, "C23:F23", '=IF(ISNUMBER(B23),IF(B23<0,"Figure out of range","OK"),'
-           'IF(B23="","Empty: write 0 if no ticket is waiting","Not a number"))', kind="calc")
+    entered = (f'({filled("A", "D", "ROW($A$4)+1", "ROW($A$18)-1")}+'
+               f'{filled("A", "D", "ROW($A$23)+1", LAST_ROW, 2)})')           # 2 notes below the totals
+    rest = ('IF(COUNTIF(F5:F16,"?*")=0,"No work entered",'
+            'IF(SUMIFS(E5:E16,B5:B16,"Queue")=0,"Enter at least one queue row with a number and minutes","OK"))')
+    merged(ws, "C18:F18", f'=IFERROR(IF(ROWS(F5:F16)<>{DEMAND_ROWS},"{SHAPE}",IF({wrong}>0,"Rows to correct: "&{wrong},'
+           + lost(entered, "COUNT(E5:E16)", rest) + f')),"{ERROR}")', kind="calc")
+    merged(ws, "C23:F23", f'=IF(ISERROR(B23),"{ERROR}",IF(ISNUMBER(B23),IF(B23<0,"Figure out of range","OK"),'
+           'IF(B23="","Empty: write 0 if no ticket is waiting","Not a number")))', kind="calc")
     cell(ws, "A25", "Queue = tickets that can wait. Scheduled = work with a date, done before the queue. "
                     "Next week is planned with the same demand.")
     cell(ws, "A26", "Not for live phone calls: callers do not wait in a weekly total. Use a call-centre staffing method for those.")
@@ -321,8 +360,10 @@ def assumptions_sheet(wb):
     for i in range(n):
         r = calc + i
         if i < DEMAND_ROWS:
-            name = f'=IF(Demand!F{5 + i}="","",Demand!A{5 + i}&": number or minutes each")'
-            hours = known(HOURS_OK, f'IF(Demand!F{5 + i}="",0,Demand!E{5 + i})')
+            get = lambda c: f"INDEX(Demand!${c}$5:${c}$16,{i + 1})"      # by position: a deleted row leaves no #REF!
+            name = (f'=IF({i + 1}>ROWS(Demand!$F$5:$F$16),"",IF({get("F")}="","",'
+                    f'{get("A")}&": number or minutes each"))')
+            hours = known(HOURS_OK, f'IF({get("F")}="",0,{get("E")})')
         elif i == DEMAND_ROWS:
             name, hours = "Project hours", known(HOURS_OK, "People!E15")
         else:
@@ -425,9 +466,12 @@ def coverage_sheet(wb):
     unsure = f'({columns}+{people}+COUNTIF(${a}$5:${z}$5,"Unknown")>0)'
     good = ("Covered", "Nobody trained", "Nobody here", "One person here", "Check days", "Not known", "")
     wrong = f"SUMPRODUCT(1*({'*'.join(f'({S}6:{S}20<>{chr(34)}{v}{chr(34)})' for v in good)}))"
-    merged(ws, f"A3:{z}3", f'=IF({columns}+{people}>0,"Names do not match. Columns not on People: "&{columns}'
+    entered = filled("A", z, "ROW($A$5)+1", LAST_ROW, 3)                        # 3 notes below the tasks
+    rest = f'IF(COUNTIF({S}6:{S}20,"?*")=0,"No task entered","OK: every name matches the People sheet")'
+    merged(ws, f"A3:{z}3", f'=IFERROR(IF(OR(ROWS({S}6:{S}20)<>{TASK_ROWS},COLUMNS({a}4:{z}4)<>{PEOPLE_ROWS}),"{SHAPE}",'
+           f'IF({columns}+{people}>0,"Names do not match. Columns not on People: "&{columns}'
            f'&". People without a column: "&{people},IF({wrong}>0,"Task rows to correct: "&{wrong},'
-           f'IF(COUNTIF({S}6:{S}20,"?*")=0,"No task entered","OK: every name matches the People sheet")))', bold=True)
+           + lost(entered, f'COUNTIF({S}6:{S}20,"?*")', rest) + f'))),"{ERROR}")', bold=True)
     ws.row_dimensions[3].height = 20
     for col, t in ((T, "People marked"), (H, "Here this week"), (S, "Status"),
                    (O, "Only person here"), (N, "Risk no.")):
@@ -486,19 +530,21 @@ def coverage_sheet(wb):
 def result_sheet(wb):
     ws = sheet(wb, "Result", "Support team week", "Delivered with invented example figures. This page fills "
                "itself, except the yellow decision cells.", [40, 19, 3, 46, 15, 16, 15, 15], "A1:H29")
-    empty = "COUNTA(People!A5:G14)+COUNTA(Demand!A5:D16)=0"
-    merged(ws, "A4:B4", f'=IF({empty},"ENTER YOUR FIGURES",'
-           f'IF(NOT(AND({HOURS_OK},{QUEUE_OK},{SWING_OK},{EXTERNAL_OK},{NAMES_OK})),"CHECK INPUT",'
-           'IF(Options!B10<0,"DOES NOT FIT",IF(COUNTIF(Assumptions!G7:G20,"Yes*")>0,"TIGHT","FITS"))))', kind="calc", bold=True, size=18, align="center")
-    c = cell(ws, "D4", "=Options!B10", "calc", '0.0 "hours spare";0.0 "hours short";0.0 "hours spare"', size=18,
-             bold=True, align="center")
-    checks = ((PEOPLE_OK, '"People: "&People!$L$15'), (DEMAND_OK, '"Demand: "&Demand!$C$18'),
+    empty = 'AND(People!$L$15="No person entered",Demand!$C$18="No work entered")'
+    checks = [(PEOPLE_OK, '"People: "&People!$L$15'), (DEMAND_OK, '"Demand: "&Demand!$C$18'),
               (QUEUE_OK, '"Demand, tickets waiting now: "&Demand!$C$23'),
               (SWING_OK, '"Assumptions, change by: "&Assumptions!$C$4'),
               (EXTERNAL_OK, '"Options, external hours: "&Options!$C$4'), (NAMES_OK, '"Coverage: "&Coverage!$A$3'),
-              (f'COUNTIF(People!L5:L14,"{WARN_PROJECT}")=0', f'"People: {WARN_PROJECT}"'))
-    merged(ws, "E4:H4", "=" + "".join(f"IF(NOT({test}),{text}," for test, text in checks) + '"Input checks: OK"'
-           + ")" * len(checks), kind="calc", align="center", wrap=True)
+              *((no_errors(n), f'"{n}: {ERROR}"') for n in ("People", "Demand", "Assumptions", "Options", "Coverage")),
+              (LIST_OK, f'"Assumptions: {SHAPE}"'), (PAGE_OK, '"A calculated cell was changed or deleted: undo it"')]
+    merged(ws, "A4:B4", f'=IFERROR(IF({empty},"ENTER YOUR FIGURES",IF(NOT(AND({",".join(t for t, _ in checks)})),"CHECK INPUT",'
+           'IF(Options!B10<0,"DOES NOT FIT",IF(COUNTIF(Assumptions!G7:G20,"Yes*")>0,"TIGHT","FITS")))),"CHECK INPUT")',
+           kind="calc", bold=True, size=18, align="center")
+    c = cell(ws, "D4", "=Options!B10", "calc", '0.0 "hours spare";0.0 "hours short";0.0 "hours spare"', size=18,
+             bold=True, align="center")
+    checks.append((f'COUNTIF(People!L5:L14,"{WARN_PROJECT}")=0', f'"People: {WARN_PROJECT}"'))      # a warning beside the verdict
+    merged(ws, "E4:H4", "=IFERROR(" + "".join(f"IF(NOT(AND({test})),{text}," for test, text in checks) + '"Input checks: OK"'
+           + ")" * len(checks) + ',"A cell was deleted or moved: undo it")', kind="calc", align="center", wrap=True)
     mark(ws, "D4", '$D$4="Unknown"')
     mark(ws, "E4:H4", '$E$4<>"Input checks: OK"')
     ws.row_dimensions[4].height = 38
@@ -586,12 +632,17 @@ def result_sheet(wb):
         merged(ws, f"B{r}:H{r}", v, kind="input")
     for r in list(range(6, 24)) + list(range(25, 30)):
         ws.row_dimensions[r].height = 30 if r in (19, 20) else 20
+    for line in ws.iter_rows(min_row=4, max_row=23):
+        for c in line:
+            if c.coordinate not in ("A4", "E4") and str(c.value).startswith("="):
+                c.value = f'=IFERROR({c.value[1:]},"Unknown")'
 
 
 def readme_sheet(wb):
     ws = sheet(wb, "Read me", "Support team week: capacity and coverage",
                "Does this week's support work fit the people who are here? Delivered with invented example figures.",
-               [26, 104], "A1:B25")
+               [26, 104], "A1:B27")
+    ws.page_margins.bottom = 0.8
     heads(ws, 4, ["Sheet", "What it does"], 20, plain=True)
     lines = [
         ("Result", "One page for the decision: fit or not, backlog, options, risks. Prints on one A4 page."),
@@ -604,11 +655,17 @@ def readme_sheet(wb):
     for r, (n, t) in enumerate(lines, 5):
         cell(ws, f"A{r}", n, "calc", bold=True)
         cell(ws, f"B{r}", t, "calc", wrap=True)
-    cell(ws, "A12", "Yellow cells", "input")
+    cell(ws, "A12", "Yellow cells", "input").protection = Protection(locked=True)      # a legend, not an input
     cell(ws, "B12", "Your input. Every other cell is calculated. To start your own week, clear the yellow cells and fill them in.", "calc")
     cell(ws, "A13", "Empty cells", "calc", bold=True)
     cell(ws, "B13", "An empty figure is unknown, not zero. Result then says CHECK INPUT and where to look. Write 0 when there is none.", "calc")
-    heads(ws, 15, ["Limits", ""], 20)
+    cell(ws, "A14", "Protected sheets", "calc", bold=True)
+    cell(ws, "B14", "There is no password. Rows cannot be added or deleted, and an entry outside the yellow rows is not calculated: "
+                    "Result then says CHECK INPUT. Copy cells, do not cut or drag them.", "calc", wrap=True)
+    cell(ws, "A15", "Sorting", "calc", bold=True)
+    cell(ws, "B15", f"First select all yellow cells of the list: People A5:G{4 + PEOPLE_ROWS}, Demand A5:D{4 + DEMAND_ROWS} or "
+                    f"Coverage A6:L{5 + TASK_ROWS}. Then choose Data, Sort, and clear 'My data has headers'.", "calc", wrap=True)
+    heads(ws, 17, ["Limits", ""], 20)
     limits = [
         ("Not for ranking people", "It has no tickets per person, no speed and no rating, and must not be used to judge or compare people."),
         ("Weekly totals", "It does not show the day or the hour. A week that fits can still have a bad Monday."),
@@ -619,12 +676,13 @@ def readme_sheet(wb):
         ("Part-time days", "Working days of part-time staff are not compared. Two people can be here this week and never on the same day."),
         ("Personal data", "Leave is personal data. Use roles or labels, keep the file private and never write a reason for leave."),
     ]
-    for r, (n, t) in enumerate(limits, 16):
+    for r, (n, t) in enumerate(limits, 18):
         cell(ws, f"A{r}", n, "calc", bold=True)
         cell(ws, f"B{r}", t, "calc", wrap=True)
-    for r in [*range(5, 11), 12, 13, *range(16, 24)]:
+    for r in [*range(5, 11), 12, 13, *range(18, 26)]:
         ws.row_dimensions[r].height = 21
-    cell(ws, "A25", "it-leadership-playbooks, kits/support-team-week. Text CC BY 4.0, scripts MIT.")
+    ws.row_dimensions[14].height = ws.row_dimensions[15].height = 30
+    cell(ws, "A27", "it-leadership-playbooks, kits/support-team-week. Text CC BY 4.0, scripts MIT.")
 
 
 def make():
