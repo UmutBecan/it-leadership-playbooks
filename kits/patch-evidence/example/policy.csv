@@ -8,6 +8,8 @@ max_days_pending_security,,14,
 max_days_pending_restart,,7,
 days_to_send_report,,7,
 check_old_libraries,,yes,
+max_days_since_last_change,,60,
+max_days_pending_other,,45,
 minimum_revision,windows 17763,8000,2026-12-08
 minimum_revision,windows 20348,5000,2026-12-08
 support_ends,debian 12,2028-06-30,

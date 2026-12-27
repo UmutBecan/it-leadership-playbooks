@@ -34,9 +34,10 @@ The full report for this example: [Markdown](example/report/patch-report-2026-12
 
 - **That your minimum revision is current.** You type it into `policy.csv` each month from the vendor's release page.
 - **Linux updates outside the package sources of the host**, for example a source that was removed, or updates that need a subscription. Only sources that mark security updates (Debian, Ubuntu) count as security; updates from other sources appear as "other updates".
+- **That "0 security updates" means no missing security fix.** A security fix that is folded into a later regular update (Ubuntu `-updates`, a Debian point release) is not labelled as security: apt names only the source of the newest version. The tool cannot see it and counts it under "other updates". Two age limits, on by default, keep an old image from passing for that reason; they are described in step 2.
 - **Applications with their own updater**, containers inside a host, firmware and network devices.
 - **That an update works.** Check the service after the restart.
-- **How long a server has really been open.** "Open for" counts from the first report that showed it, not from the day the update came out.
+- **How long a server has really been open.** "Open for" counts from the first report that showed it, not from the day the update came out. The age of other updates counts the same way, because apt does not record when an update appeared.
 
 ## 1. Collect
 
@@ -61,10 +62,11 @@ Both print the same columns: `host, collected_utc, collector, check, result, val
 
 | Question | Windows | Debian and Ubuntu |
 |---|---|---|
-| Is it current? | Build and revision | Pending security updates, from a simulated upgrade; held packages count |
+| Is it current? | Build and revision | Pending security updates, from a simulated upgrade; held, kept back and deferred packages count. If apt does not say whether a kept back update is a security update, the host is "could not check" |
 | Can "no updates" be trusted? | The minimum in your policy | Age of the package lists, and the publisher's date in the security list |
 | Does it wait for a restart? | Component servicing, Windows Update, computer name, domain join | Running kernel against the newest installed one, restart-required flag, services on replaced files |
-| Shown, not judged | Last update without Defender definitions, Store apps and driver downloads; pending file renames | Last package change, other updates |
+| Is it an old image? | The minimum in your policy | Time since the last package change, age of other pending updates |
+| Shown, not judged | Last update without Defender definitions, Store apps and driver downloads; pending file renames | Other pending updates inside the age limit |
 
 A container has no kernel of its own. Its kernel is "not applicable"; put the host on the list as well.
 
@@ -83,9 +85,13 @@ Copy the two example files and replace the content.
 | `max_package_list_age_days` | Older package lists do not prove "no updates" |
 | `max_report_age_days` | Older evidence becomes "old report" |
 | `max_days_pending_security`, `max_days_pending_restart`, `days_to_send_report` | Time allowed; they set the due dates |
+| `max_days_since_last_change` | Linux, 60 if the line is missing. A host without a package installation or upgrade for longer is "behind" if other updates are pending, else "could not check". A quiet but current host can reach this limit; raise it if you have checked that |
+| `max_days_pending_other` | Linux, 45 if the line is missing. Other updates that were already named in earlier reports for longer make the host "behind". Needs `--previous`. The collector names up to 15 packages. A package that gets a new update before every report looks like one long wait |
 | `check_old_libraries` | `no` shows services on replaced files without judging them; the report says so |
 
-A build or release that is missing from the policy is "could not check", not compliant. Semicolon CSV files from Excel work.
+Write `off` to switch one of the two Linux age limits off; the report then says so.
+
+A build or release that is missing from the policy is "could not check", not compliant. Semicolon CSV files from Excel work; save them as "CSV UTF-8", other encodings are refused.
 
 ## 3. Report
 
@@ -98,10 +104,12 @@ Python 3.10 or later, no packages. Keep each month's CSV: it is the `--previous`
 How a status is decided:
 
 - **Compliant** needs a current report in which every judged value was read and passed. The percentage is compliant hosts divided by *expected* hosts, rounded down.
-- A known problem comes before an unknown one: **behind**, then **restart needed**, then **could not check**. The time limits set the due date only; a host inside its time limit is still not compliant.
+- A known problem comes before an unknown one: **behind**, then **restart needed**, then **could not check**. The time limits set the due date only; a host inside its time limit is still not compliant. A month without a usable report does not restart the clock.
+- **Restart needed** names what to restart: the machine (new kernel, restart-required flag) or only the listed services that still run replaced files. On hosts with automatic updates this is common, because the update replaces a library and a long-running service keeps the old one in memory. Services such as `dbus.service` cannot safely be restarted alone; then the next step is the machine.
 - A valid **exception** covers "behind" and "restart needed". It does not cover a missing or unreadable report. After its end date the host counts as behind.
 - Hosts that send a report but are not on the server list are shown, but not counted.
-- If a host has several reports, the newest one is used and the report says so.
+- If a host has several reports, the newest one is used and the report says so. The host is "could not check" if the reports come from two different full names, or if a clean newer report cannot come from the same machine (for example, pending updates disappeared without an installation). A restored copy with the same name looks like that.
+- An evidence file that cannot be read is named in the report. If it is newer than the good file of that host, the host is not compliant.
 
 Exit codes: 0 every expected host is compliant or has a valid exception, 1 at least one is behind or waits for a restart, 2 only unknown or missing results, 3 input error.
 
@@ -109,7 +117,9 @@ Exit codes: 0 every expected host is compliant or has a valid exception, 1 at le
 
 - Report tool, shell collector and PowerShell collector have automated tests with invented data (`python -m unittest discover -s tests` from the repository root). The PowerShell tests run on Windows only.
 - The Windows collector was run on one Windows 11 PC with a Turkish display language, as a normal user. It was not run on Windows Server.
-- The shell collector was tested with fixture folders and a stub `apt-get`.
+- The shell collector was tested with fixture folders and a stub `apt-get` and `apt-cache`.
+- The shell collector was also run read-only on 11 lab machines: one Debian 13 Proxmox VE host and ten Ubuntu 24.04 LXC containers, as root through `pct exec`. Every run ended with exit code 0 and 22 rows. The file dates of the apt cache, the package lists and the dpkg status were identical before and after.
+- That run was before three later changes to the shell collector: counting kept back and deferred updates, naming up to 15 pending packages, and naming the programs and login sessions that need a restart. These are tested with stubs only.
 - Not tested: Server Core, hosts managed by WSUS, rollout by group policy.
 
 Related: [patch management playbook](../../playbooks/patch-management.md), [audit readiness](../../playbooks/audit-readiness.md). License: [MIT](../../LICENSE-CODE) for the tools.

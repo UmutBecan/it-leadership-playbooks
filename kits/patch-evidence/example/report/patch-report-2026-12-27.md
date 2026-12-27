@@ -12,7 +12,7 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 |---|---|---|---|
 | ● compliant | 2 | 20% | Proven by a current report |
 | ▲ behind | 3 | 30% | An update is missing, support has ended, or an exception has expired |
-| ■ restart needed | 1 | 10% | Updates are installed but not active until a restart |
+| ■ restart needed | 1 | 10% | Updates are installed but not active until the named services or the machine restart |
 | ◆ could not check | 1 | 10% | A report arrived, but a needed value could not be read |
 | ○ NO REPORT RECEIVED | 1 | 10% | Expected, but nothing arrived |
 | ◔ old report | 1 | 10% | The last report is too old to count |
@@ -47,7 +47,7 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 
 | Host | Status | Next step | Due | Open for |
 |---|---|---|---|---|
-| db-01 | ■ restart needed | Restart in an agreed window, then send a new report | 2026-12-04 (overdue) | 30 days |
+| db-01 | ■ restart needed | Restart the machine in an agreed window (this also restarts the services), then send a new report | 2026-12-04 (overdue) | 30 days |
 | web-02 | ▲ behind | Install the missing updates, then send a new report | 2027-01-10 | since this report |
 
 ## Expired exceptions
@@ -63,6 +63,8 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 - A needed value could not be read on: mon-01.
 - Windows: the minimum revision comes from the policy file. This report does not check that it is current.
 - Linux: only updates from the package sources set up on each host are visible, and only sources that mark security updates are counted as security.
+- Linux: a security fix that is folded into a later regular update is not labelled as security. It is counted under other updates, and only their age makes a host behind.
+- Linux: the age of other updates counts from the first report that named them, not from the day they came out.
 - Applications outside the system's update service, firmware and network devices are not covered.
 
 ## Change since the last report
@@ -85,10 +87,10 @@ Last report (2026-11-27): 6 of 10 proven compliant (60%). Since then: 1 fixed, 4
 
 | Host | Status | Why | Due | System | Owner | Criticality | Last update | Last start | Report from |
 |---|---|---|---|---|---|---|---|---|---|
-| file-01 | ▲ behind | revision 4900, minimum is 5000; restart pending: component servicing, Windows Update. Also: pending file renames (often harmless, not judged) | 2026-12-22 (overdue) | Microsoft Windows Server 2022 Standard, revision 4900 | Infrastructure | high | 2026-12-13 | 2026-11-15 | 2026-12-26 |
+| file-01 | ▲ behind | revision 4900, minimum is 5000; restart the machine: component servicing, Windows Update. Also: pending file renames (often harmless, not judged) | 2026-12-22 (overdue) | Microsoft Windows Server 2022 Standard, revision 4900 | Infrastructure | high | 2026-12-13 | 2026-11-15 | 2026-12-26 |
 | web-02 | ▲ behind | 3 security updates pending (openssl, libssl3t64, nginx). Also: 4 other updates pending | 2027-01-10 | Ubuntu 24.04 LTS | Web team | high | 2026-12-02 | 2026-12-02 | 2026-12-26 |
 | scan-01 | ▲ behind | exception expired on 2026-12-15; revision 7700, minimum is 8000 | 2026-12-15 (overdue) | Microsoft Windows Server 2019 Standard, revision 7700 | Business applications | medium | 2026-09-20 | 2026-09-20 | 2026-12-26 |
-| db-01 | ■ restart needed | restart pending: kernel (running 6.1.0-39-amd64, installed 6.1.0-41-amd64), services on replaced files (postgresql&#64;15-main.service ssh.service) | 2026-12-04 (overdue) | Debian GNU/Linux 12 (bookworm) | Web team | critical | 2026-12-22 | 2026-10-04 | 2026-12-26 |
+| db-01 | ■ restart needed | restart the machine: kernel (running 6.1.0-39-amd64, installed 6.1.0-41-amd64); restart services: postgresql&#64;15-main.service, ssh.service (they still run replaced files) | 2026-12-04 (overdue) | Debian GNU/Linux 12 (bookworm) | Web team | critical | 2026-12-22 | 2026-10-04 | 2026-12-26 |
 | mon-01 | ◆ could not check | package lists are 49 days old, limit 7: 'no updates' is not proven | 2027-01-03 | Debian GNU/Linux 12 (bookworm) | Infrastructure | medium | 2026-11-08 | 2026-12-01 | 2026-12-26 |
 | backup-01 | ○ NO REPORT RECEIVED | no evidence file for this host | 2026-12-04 (overdue) |  | Infrastructure | high |  |  |  |
 | print-01 | ◔ old report | report is 31 days old, limit 7; it said: behind | 2027-01-03 | Microsoft Windows Server 2022 Standard, revision 4900 | Infrastructure | low | 2026-11-15 | 2026-11-15 | 2026-11-26 |
