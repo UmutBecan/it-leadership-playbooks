@@ -13,7 +13,7 @@ BT yöneticileri için kurtarma testi, denetim, bütçe, tedarikçi ve geçiş �
 
 Dosya kopyası kontrolü eski ve yeni paylaşımı karşılaştırır: eksik ve farklı dosyalar; isterseniz dosya içerikleri (hash) ve yetkiler. Neyi kontrol etmediğini de yazar.
 
-Her aracın neye ihtiyaç duyduğu kendi sayfasındadır. Örnek veriler uydurmadır.
+Her aracın neye ihtiyaç duyduğu kendi sayfasındadır. Örnek veriler kurgusaldır.
 
 ## Dört alan
 
