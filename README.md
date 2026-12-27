@@ -4,16 +4,16 @@ Tools, checklists and working notes for IT managers: recovery tests, audits, bud
 
 ## Tools you can run on your own data
 
-**Did robocopy copy everything?**<br>
-[File copy check](kits/file-server-migration/README.md) compares the old and the new share after the copy: missing files, different files and permission differences. It also says what it could not check. Windows PowerShell 5.1.
+| You need to | Tool |
+|---|---|
+| **Move** | [Migration window planner](kits/microsoft-365-weekend-migration/README.md#plan-the-window-in-one-command): will the mail and file move fit into the weekend?<br>[File share check](kits/microsoft-365-weekend-migration/file-share-check.md): what will break before a share moves to SharePoint?<br>[File copy check](kits/file-server-migration/README.md): did robocopy copy everything? |
+| **Recover** | [Recovery test tools](kits/disaster-recovery-test/README.md): in what order do the servers start, and did the test meet its targets? |
+| **Run daily** | [Daily operations check](kits/daily-operations-check/README.md): which report mail did not arrive, what repeats, what runs out?<br>[Patch evidence](kits/patch-evidence/README.md): which Windows, Debian and Ubuntu servers are behind, and which sent no report?<br>[Support team week](kits/support-team-week/README.md): does the work fit the people present? |
+| **Decide** | [Budget and contracts](kits/budget-and-contracts/README.md): when must each contract be decided: stay, shrink or change?<br>[IT separation](kits/it-separation/README.md): when can each service leave, and what does a delay cost? |
 
-**In what order do the servers start, and did the recovery test meet its targets?**<br>
-[Recovery test tools](kits/disaster-recovery-test/README.md) turn a system list into a start-up order, and the log of the test into a report for management. Python 3.10 or later.
+The file copy check compares the old and the new share: missing and different files and, if you ask for it, file contents (hash) and permissions. It also says what it did not check.
 
-**Will the mail and file move fit into the weekend?**<br>
-[Migration window planner](kits/microsoft-365-weekend-migration/README.md#plan-the-window-in-one-command) calculates the batches and the latest go/no-go time from your own rehearsal speed. Python 3.10 or later.
-
-Nothing else to install. The tools read your data and do not change it.
+What each tool needs is on its page. The example data is invented.
 
 ## Four areas
 
@@ -46,7 +46,7 @@ Nothing else to install. The tools read your data and do not change it.
 
 ## About these pages
 
-The author is Umut Becan, an IT manager who has worked in IT full time since 2010. Each page is short: the goal, the method and how to check the result. Everything is written fresh and generalized; no organization, supplier or system is described, and example figures are illustrative. How that is checked: [REDACTION.md](REDACTION.md).
+I am Umut Becan, an IT manager, working in IT full time since 2010. Each page is short: the goal, the method and how to check the result. Everything is written fresh and generalized; no organization, supplier or system is described, and example figures are illustrative. How that is checked: [REDACTION.md](REDACTION.md).
 
 Questions or work enquiries: [LinkedIn](https://www.linkedin.com/in/umutbecan).
 
@@ -101,4 +101,4 @@ The full list, with the cutover runbook, change request, KPI sheet, tolerance ma
 ## License
 
 Documents: [CC BY 4.0](LICENSE). **Attribution is required**, see [ATTRIBUTION.md](ATTRIBUTION.md) for the wording.
-Software (`scripts/`, `tests/`, `kits/*/tools/`, `academic/computer-service-records/`): [MIT](LICENSE-CODE).
+Software (`scripts/`, `tests/`, the scripts in `kits/` (folders `tools/`, `build/`, `demo/` and `tests/`), `academic/computer-service-records/`): [MIT](LICENSE-CODE).

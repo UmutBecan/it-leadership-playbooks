@@ -4,16 +4,16 @@ BT yöneticileri için kurtarma testi, denetim, bütçe, tedarikçi ve geçiş �
 
 ## Kendi verinizle çalıştırabileceğiniz araçlar
 
-**Robocopy her şeyi kopyaladı mı?**<br>
-[Dosya kopyası kontrolü](kits/file-server-migration/README.md), kopyalama bittikten sonra eski ve yeni paylaşımı karşılaştırır: eksik dosyalar, farklı dosyalar, yetki farkları. Neyi kontrol edemediğini de yazar. Windows PowerShell 5.1.
+| İhtiyaç | Araç |
+|---|---|
+| **Taşıma** | [Geçiş penceresi planlayıcısı](kits/microsoft-365-weekend-migration/README.md#plan-the-window-in-one-command): posta ve dosya geçişi hafta sonuna sığar mı?<br>[Dosya paylaşımı ön kontrolü](kits/microsoft-365-weekend-migration/file-share-check.md): paylaşım SharePoint'e taşınmadan önce neler sorun çıkarır?<br>[Dosya kopyası kontrolü](kits/file-server-migration/README.md): robocopy her şeyi kopyaladı mı? |
+| **Kurtarma** | [Kurtarma testi araçları](kits/disaster-recovery-test/README.md): sunucular hangi sırayla açılmalı, test hedefleri tutturdu mu? |
+| **Günlük işletim** | [Günlük işletim kontrolü](kits/daily-operations-check/README.md): hangi rapor e-postası gelmedi, ne tekrarlıyor, neyin süresi veya yeri doluyor?<br>[Yama kanıtı](kits/patch-evidence/README.md): hangi Windows, Debian ve Ubuntu sunucuları geride, hangileri rapor göndermedi?<br>[Destek ekibinin haftası](kits/support-team-week/README.md): iş, o hafta çalışan kişilere sığıyor mu? |
+| **Karar** | [Bütçe ve sözleşmeler](kits/budget-and-contracts/README.md): her sözleşme için ne zaman karar verilmeli: devam, küçültme veya değiştirme?<br>[BT ayrılması](kits/it-separation/README.md): her hizmet ne zaman ayrılabilir, gecikme kaça mal olur? |
 
-**Sunucular hangi sırayla açılmalı, kurtarma testi hedefleri tutturdu mu?**<br>
-[Kurtarma testi araçları](kits/disaster-recovery-test/README.md), sistem listesinden açılış sırasını, test sırasında tutulan kayıttan da yönetim raporunu çıkarır. Python 3.10 ve üzeri.
+Dosya kopyası kontrolü eski ve yeni paylaşımı karşılaştırır: eksik ve farklı dosyalar; isterseniz dosya içerikleri (hash) ve yetkiler. Neyi kontrol etmediğini de yazar.
 
-**Posta ve dosya geçişi hafta sonuna sığar mı?**<br>
-[Geçiş penceresi planlayıcısı](kits/microsoft-365-weekend-migration/README.md#plan-the-window-in-one-command), provada ölçtüğünüz hıza göre geçiş gruplarını ve devam ya da geri dönüş kararı için son saati hesaplar. Python 3.10 ve üzeri.
-
-Başka bir şey kurmanız gerekmez. Araçlar verinizi okur, değiştirmez.
+Her aracın neye ihtiyaç duyduğu kendi sayfasındadır. Örnek veriler uydurmadır.
 
 ## Dört alan
 
@@ -48,13 +48,13 @@ Başka bir şey kurmanız gerekmez. Araçlar verinizi okur, değiştirmez.
 
 Ben Umut Becan, BT yöneticisiyim; 2010'dan beri tam zamanlı olarak BT alanında çalışıyorum. Belgeler kısadır: amaç, yöntem ve sonucun nasıl kontrol edileceği. Hepsi bu depo için yeniden ve genelleştirilerek yazıldı. Hiçbir kurum, tedarikçi veya sistem anlatılmıyor; örneklerdeki rakamlar temsilîdir.
 
-Sorularınız ve iş görüşmeleri için: [LinkedIn](https://www.linkedin.com/in/umutbecan).
+Sorularınız ve iş teklifleri için: [LinkedIn](https://www.linkedin.com/in/umutbecan).
 
 ---
 
 ## Diğer belgeler
 
-- **Yöntem notları:** [BT karnesi](case-studies/02-it-kpi-scorecard.md), [ofis ağının yenilenmesi](case-studies/03-office-network-renewal.md), [güvenlik farkındalığı programı](case-studies/06-security-awareness-program-design.md), [kayıt tutma ve misafir Wi-Fi tasarımı](case-studies/07-compliance-logging-and-guest-wifi-design.md), [lokasyonları karşılaştırma](case-studies/08-comparing-sites-to-set-an-infrastructure-baseline.md)
+- **Yöntem notları:** [BT karnesi](case-studies/02-it-kpi-scorecard.md), [ofis ağının yenilenmesi](case-studies/03-office-network-renewal.md), [güvenlik farkındalığı programı](case-studies/06-security-awareness-program-design.md), [log saklama ve misafir Wi-Fi tasarımı](case-studies/07-compliance-logging-and-guest-wifi-design.md), [lokasyonları karşılaştırma](case-studies/08-comparing-sites-to-set-an-infrastructure-baseline.md)
 - **Günlük işletim:** [servis masası](playbooks/itsm-and-service-desk.md), [günlük kontrol listesi](playbooks/daily-operations-checklist.md), [kullanıcı cihazları](playbooks/endpoint-operations.md), [KPI kataloğu](playbooks/it-kpi-catalog.md)
 - **Güvenlik:** [yama yönetimi](playbooks/patch-management.md), [zafiyet yönetimi](playbooks/vulnerability-management-and-testing.md), [sıkılaştırma](playbooks/security-hardening-baseline.md)
 - **Proje ve geçiş:** [altyapı projesi iş planı](playbooks/infrastructure-project-workplan.md), [çok lokasyonlu standartlaştırma](playbooks/multi-site-standardization.md), [e-posta geçişi](playbooks/mail-and-collaboration-migration.md), [santral geçişi](playbooks/telephony-cutover.md), [20 tür geçiş projesi](playbooks/migration-project-catalog.md)
@@ -69,4 +69,4 @@ Sorularınız ve iş görüşmeleri için: [LinkedIn](https://www.linkedin.com/i
 ## Lisans
 
 Belgeler: [CC BY 4.0](LICENSE). **Kaynak göstermek zorunludur**; kullanılacak ifade [ATTRIBUTION.md](ATTRIBUTION.md) dosyasındadır.
-Yazılım (`scripts/`, `tests/`, `kits/*/tools/`, `academic/computer-service-records/`): [MIT](LICENSE-CODE).
+Yazılım (`scripts/`, `tests/`, `kits/` içindeki betikler (`tools/`, `build/`, `demo/` ve `tests/` klasörleri), `academic/computer-service-records/`): [MIT](LICENSE-CODE).

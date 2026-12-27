@@ -59,7 +59,7 @@ class PlanTests(unittest.TestCase):
         tol = w.read_tolerance(MATRIX)
         self.assertEqual(tol["hr"]["tier"], 2)
         self.assertEqual(tol["hr"]["wave"], 1)
-        self.assertEqual(tol["field operations"]["max_outage_h"], 0.0)
+        self.assertEqual(tol["customer support"]["max_outage_h"], 0.0)
 
     def test_priority_then_size_order(self):
         # HR is wave 1, Finance wave 2 (both T2); biggest item first inside a unit.
@@ -69,9 +69,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(p["batches"][1]["start"], "2026-11-20T19:00:00")
 
     def test_strict_late_wave_unit_runs_last(self):
-        p = plan([row("user-001", "HR", 1), row("user-002", "Field operations", 1)])
+        p = plan([row("user-001", "HR", 1), row("user-002", "Customer support", 1)])
         self.assertEqual([b["business_unit"] for b in p["batches"]],
-                         ["HR", "Field operations"])  # wave 1 (T2) before wave 3 (T0)
+                         ["HR", "Customer support"])  # wave 1 (T2) before wave 3 (T0)
 
     def test_deterministic(self):
         rows = [row(f"user-{i:03d}", "HR" if i % 2 else "Finance", i % 5 + 1) for i in range(20)]
