@@ -79,7 +79,24 @@ Every sheet has an empty copy with the same formulas, named "My contracts", "My 
 
 **A blank is unknown, not zero.** If an end date, notice days, an invoice or an offer figure is missing, the row says what is missing, and the totals and the one page show "Unknown". Such a contract is never "On track" and such an option is never "Lowest". Type 0 when the answer is none. The first line of the one page says whether the data is complete.
 
-**Rows are tied by name.** Actuals, variance notes, contracts and revisions find their budget line by its name, so you can sort them. A name that is not in the plan is reported. Do not insert or delete rows; clear the cells instead. The sheets are protected without a password so that a slip does not remove a formula.
+**Rows are tied by name, so their order does not matter.** Actuals, variance notes, contracts and revisions find their budget line by its name. A name that is not in the plan, or a contract written twice, is reported.
+
+| To sort | Do this |
+|---|---|
+| Contracts, plan, revisions | Select all blue columns of the rows (Contracts A to M, plan A to H, Revisions A to F), then Data > Sort |
+| Actuals, variance notes | Review > Unprotect Sheet, sort the whole rows (Budget A to T, Variance A to Q), then protect the sheet again |
+
+Never sort only some of the blue columns of a block: names and amounts would come apart.
+
+**Only the blue cells can be changed.** The sheets are protected without a password. Rows cannot be inserted or deleted; clear the cells instead. If someone unprotects a sheet, the first line of the one page still compares the rows typed with the rows calculated, down to row 2000, and looks for formula errors. It then says "NOT complete. CHECK INPUT" and points to the CHECKS on the Read me sheet:
+
+```
+Data check: complete. Every contract and budget line could be calculated.
+Data check: NOT complete. CHECK INPUT: 1 row(s) typed but not calculated, or not in the forecast. See CHECKS on the Read me sheet.
+Data check: NOT complete. 1 of 9 contracts and 0 of 13 budget lines cannot be calculated. See CHECKS on the Read me sheet.
+```
+
+This does not find a formula that someone replaced with a typed number.
 
 ![One page for management from the filled example: budget 391,708, forecast 392,337, the five largest variances with cause and reason, five contracts that need a decision soon, the whole-term cost of three hosting options, and three decisions requested.](images/one-page.png)
 
@@ -102,6 +119,8 @@ The [decision paper](https://github.com/UmutBecan/it-leadership-playbooks/raw/ma
 
 - No tax, no currency conversion, no discounting of later years, no depreciation. Not accounting or legal advice.
 - Notice days are calendar days until the supplier must have the notice. Read the contract for the form and the address.
+- Next year's cost assumes that every contract is continued at the expected price, including those that do not renew by themselves.
+- Months after the end of the budget year are not counted. The plan's Check column says so when a line runs past it.
 - Only one renewal is applied per contract. After it, enter the new end date and the next price change.
 - Prices and quantities are averages for the period. What they do not explain is shown as "Not explained", not hidden.
 - The workbook holds up to 30 contracts and 25 budget lines, and compares up to 5 years. Entries below a Total row are not added up, and the Read me sheet counts them. The one page shows one contract's renewal options. The script has no row limit and compares up to 10 years.
@@ -112,6 +131,8 @@ The [decision paper](https://github.com/UmutBecan/it-leadership-playbooks/raw/ma
 The workbook stores the results Excel calculated. `tests/test_budget_workbook.py` reads the input cells, calculates contracts, options, budget, variance and forecast again in Python and compares. The options and dates are also compared with the script.
 
 `tests/test_budget_blank_inputs.py` types cases into the empty sheets in a real Excel: it copies the whole example, compares the one page, then blanks each required input once and checks that the page no longer says the data is complete. It needs Windows, Excel and `KIT_EXCEL=1`; without them only its checks of the stored file run.
+
+`tests/test_budget_rows_and_errors.py` does the same for text in number cells, contracts written twice, sorting, and rows that are inserted, deleted or typed outside the tables.
 
 Maintainers: the Office files are built from `build/example_data.py` with `build/build_kit.py` (openpyxl, python-docx, Windows with Excel). You do not need it to use the kit.
 

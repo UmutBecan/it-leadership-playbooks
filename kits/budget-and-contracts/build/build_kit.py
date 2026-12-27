@@ -79,7 +79,9 @@ SETTINGS = [
     ("entity_b", "Second entity", d.B, "@", "Leave empty if there is only one."),
 ]
 SETTING_FIRST = 13
-CHECK_FIRST, N_CHECKS = SETTING_FIRST + len(SETTINGS) + 2, 12
+CHECK_FIRST, N_CHECKS = SETTING_FIRST + len(SETTINGS) + 2, 15
+ROWS_CHECK, ERROR_CHECK = CHECK_FIRST + 13, CHECK_FIRST + 14
+WIDE = 2000  # rows read by those two checks
 SETTING_ROW = {s[0]: SETTING_FIRST + i for i, s in enumerate(SETTINGS)}
 
 
@@ -202,10 +204,32 @@ V0 = 7
 R0 = 7
 KNOWN = '{"End date passed","Notice passed","Act now","Prepare","On track"}'
 NO_ROWS = "Do not insert or delete rows: clear the cells instead. "
+CONTINUED = "Next year's cost assumes that every contract is continued at the expected price, including those that do not renew by themselves."
 
 
 def filled(first, last):
     return f'SUMPRODUCT(({first}:{last}<>"")*1)'
+
+
+def unset(ref):
+    """Blank or text where a number or a date belongs."""
+    return f"COUNT({ref})=0"
+
+
+def wide(sheet, first, last=None):
+    """The same fixed rows of whole columns, whatever is inserted or deleted on the sheet."""
+    return f"INDEX({sheet}${first}:${first},1):INDEX({sheet}${last or first}:${last or first},{WIDE})"
+
+
+def has_entry(ref):
+    return f'SUMPRODUCT(({ref}<>"")*1)'
+
+
+def fixed_rows(ws, columns, *tables):
+    """Rows with a heading, a total or a note in these columns, outside the tables."""
+    inside = {r for first, count in tables for r in range(first, first + count)}
+    return sum(any(ws[f"{c}{r}"].value is not None for c in columns)
+               for r in range(1, ws.max_row + 1) if r not in inside)
 
 
 def total(ref, bad="0"):
@@ -230,7 +254,7 @@ def contracts_sheet(wb, s):
     band(ws, 5, 20, 34, "CALCULATED: next budget year by month, before and after the renewal", GREY)
     heads(ws, 6, 20, ["Service"], GREY, 64)
     for m in range(12):
-        c = put(ws, f"{L(21 + m)}6", f'=IF({year}="","Month {m + 1}",EDATE({year},{12 + m}))', MONTH, bold=True, color="FFFFFF", fill=GREY, h="center", box=True)
+        c = put(ws, f"{L(21 + m)}6", f'=IF({unset(year)},"Month {m + 1}",EDATE({year},{12 + m}))', MONTH, bold=True, color="FFFFFF", fill=GREY, h="center", box=True)
     heads(ws, 6, 33, ["Next year", "Against today's value"], GREY, 64)
     put(ws, "AI6", "Order on the one page", color="5A6472", wrap=True, h="center")
     put(ws, "AJ6", "Can the forecast use it?", color="5A6472", wrap=True, h="center")
@@ -242,10 +266,10 @@ def contracts_sheet(wb, s):
             cell(ws, f"{L(j + 1)}{r}", row[j], fmts[j], inp=True, h="center" if j in (5, 7, 12) else None)
         cell(ws, f"N{r}", f'=IF(COUNT(F{r}:G{r})<2,"",F{r}-G{r})', DATE, h="center")
         cell(ws, f"O{r}", f'=IF(COUNT(F{r}:G{r},I{r}:K{r})<5,"",N{r}-I{r}-J{r}-K{r})', DATE, h="center")
-        cell(ws, f"P{r}", f'=IF(OR(O{r}="",{asof}=""),"",O{r}-{asof})', "0")
+        cell(ws, f"P{r}", f'=IF(OR(O{r}="",{unset(asof)}),"",O{r}-{asof})', "0")
         cell(ws, f"Q{r}", f'=IF({filled(f"A{r}", f"M{r}")}=0,"",IF(A{r}="","Name missing",IF(F{r}="","End date missing",'
-             f'IF(O{r}="","Data missing",IF({asof}="","Set as-of date",IF({asof}>F{r},"End date passed",'
-             f'IF({asof}>N{r},"Notice passed",IF({asof}>=O{r},"Act now",IF({window}="","Set Prepare days",'
+             f'IF(O{r}="","Data missing",IF({unset(asof)},"Set as-of date",IF({asof}>F{r},"End date passed",'
+             f'IF({asof}>N{r},"Notice passed",IF({asof}>=O{r},"Act now",IF({unset(window)},"Set Prepare days",'
              f'IF(O{r}-{asof}<={window},"Prepare","On track"))))))))))', h="center")
         cell(ws, f"R{r}", f'=IF(Q{r}="","",IF(H{r}="yes","Renews, new price",IF(H{r}="no","Service ends","Check contract")))', h="left")
         cell(ws, f"T{r}", f'=IF(Q{r}="","",IF(A{r}="","(no name)",A{r}))')
@@ -253,12 +277,12 @@ def contracts_sheet(wb, s):
             c = L(21 + m)
             cell(ws, f"{c}{r}", f'=IF(ISNUMBER($AG{r}),$E{r}/12*(1+IF({c}$6>$F{r},$L{r}/100,0)),"")', AMOUNT)
         # The year is counted from the months after the end date, so that the months can depend on it.
-        cell(ws, f"AG{r}", f'=IF(Q{r}="","",IF(OR(COUNT(E{r}:F{r},L{r})<3,{year}=""),"Unknown",'
+        cell(ws, f"AG{r}", f'=IF(Q{r}="","",IF(OR(COUNT(E{r}:F{r},L{r})<3,{unset(year)}),"Unknown",'
              f'E{r}+E{r}/12*L{r}/100*SUMPRODUCT((U$6:AF$6>F{r})*1)))', AMOUNT, bold=True)
         cell(ws, f"AH{r}", f'=IF(ISNUMBER(AG{r}),AG{r}-E{r},AG{r})', SIGNED0)
-        put(ws, f"AI{r}", f'=IF(Q{r}="","",IF(OR(P{r}="",A{r}=""),100000+ROW()/10000,IF(P{r}<={s.setting("ahead")},O{r}+ROW()/10000,"")))', "0.0000", color="5A6472")
-        put(ws, f"AJ{r}", f'=IF(Q{r}="","",IF(M{r}="yes","OK",IF(C{r}="","No budget line",IF(COUNTIF({lines},C{r})=0,"Line not on Budget",'
-            f'IF(AND(M{r}="no",COUNT(E{r}:F{r},L{r})=3),"OK","Data missing")))))', color="5A6472")
+        put(ws, f"AI{r}", f'=IF(Q{r}="","",IF(OR(P{r}="",A{r}=""),100000+ROW()/10000,IF(P{r}<=N({s.setting("ahead")}),O{r}+ROW()/10000,"")))', "0.0000", color="5A6472")
+        put(ws, f"AJ{r}", f'=IF(Q{r}="","",IF(COUNTIF(A${C0}:A${last},A{r})>1,"Service name twice",IF(M{r}="yes","OK",IF(C{r}="","No budget line",IF(COUNTIF({lines},C{r})=0,"Line not on Budget",'
+            f'IF(AND(M{r}="no",COUNT(E{r}:F{r},L{r})=3),"OK","Data missing"))))))', color="5A6472")
     t = last + 1
     for c in range(1, 19):
         cell(ws, f"{L(c)}{t}", None, fill=PALE)
@@ -273,7 +297,8 @@ def contracts_sheet(wb, s):
     notes = ["Status: Act now = less time is left than the decision needs. Prepare = the work starts soon. Notice passed = the date to give notice has gone.",
              "Preparation counts only the work that must be finished before you can safely give notice. The rest of a move fits into the notice period.",
              "A month is charged at the new price if it begins after the end date. Only one renewal is applied. A contract with a blank end date or blank days has no status.",
-             NO_ROWS + "The empty copy holds 30 contracts at most. Rows may be sorted by the blue columns."]
+             CONTINUED,
+             NO_ROWS + "The empty copy holds 30 contracts at most. To sort, select all blue columns (A to M) of the rows and use Data > Sort."]
     for i, text in enumerate(notes):
         put(ws, f"A{t + 2 + i}", text, color="3A424D")
     status_colours(ws, f"Q{C0}:Q{last}", f"$Q{C0}")
@@ -289,7 +314,7 @@ def contracts_sheet(wb, s):
     numeric(ws, f"L{C0}:L{last}", "decimal", -100, 1000, "Type 8 for 8 percent.")
     widths(ws, [25, 10, 20, 19, 11, 12, 8, 9, 8, 12, 12, 10, 9, 12, 12, 9, 17, 19, 3, 25] + [9.5] * 12 + [11, 11, 11, 18])
     ws.freeze_panes = f"B{C0}"
-    page(ws, f"A1:R{t + 5},T5:AH{t}")
+    page(ws, f"A1:R{t + 1 + len(notes)},T5:AH{t}")
     return ws
 
 
@@ -314,7 +339,7 @@ def budget_sheet(wb, s):
     text = {"p": ("PLAN. Input: line, type, entity, driver, price, quantity, first month, months. The months are calculated.", NAVY),
             "a": ("ACTUALS. Input: line name as in the plan, and the invoiced amount for each closed month. Type 0 if nothing was invoiced: a blank is a missing invoice.", NAVY),
             "f": ("FORECAST. Calculated: do not type.", GREY)}
-    labels = {"p": ["Driver", "Price a month", "Quantity", "First month, 1-12", "Months charged"],
+    labels = {"p": ["Driver", "Price a month", "Quantity", "First month, 1-12", "Months charged this year"],
               "a": ["Driver", "Plan to date", "Actual to date", "Months charged", "Months missing"],
               "f": ["Driver", "Moves to a later month", "Forecast less plan", "Place in actuals", "Place in variance"]}
     last_head = {"p": ["Year", "Check", "Plan to date", "Months planned to date", "Months planned later"],
@@ -341,7 +366,7 @@ def budget_sheet(wb, s):
         band(ws, r0 - 2, 1, 22, *text[key])
         heads(ws, r0 - 1, 1, ["Line", "Type", "Entity"] + labels[key], text[key][1], 48)
         for m in range(12):
-            put(ws, f"{L(9 + m)}{r0 - 1}", f'=IF({year}="","Month {m + 1}",EDATE({year},{m}))', MONTH, bold=True,
+            put(ws, f"{L(9 + m)}{r0 - 1}", f'=IF({unset(year)},"Month {m + 1}",EDATE({year},{m}))', MONTH, bold=True,
                 color="FFFFFF", fill=text[key][1], h="center", box=True)
         heads(ws, r0 - 1, 21, last_head[key][:2], text[key][1], 48)
         for j, x in enumerate(last_head[key][2:]):
@@ -360,7 +385,8 @@ def budget_sheet(wb, s):
         cell(ws, f"U{r}", f'=IF({empty},"",IF(COUNT($E{r}:$H{r})<4,"Unknown",SUM(I{r}:T{r})))', AMOUNT, bold=True)
         ea, eb = s.setting("entity_a"), s.setting("entity_b")
         cell(ws, f"V{r}", f'=IF({empty},"",IF($A{r}="","Name missing",IF(COUNTIF({names},$A{r})>1,"Name twice",IF(U{r}="Unknown","Data missing",'
-             f'IF(AND(OR($B{r}="OPEX",$B{r}="CAPEX"),$C{r}<>"",OR($C{r}={ea},$C{r}={eb})),"OK","Type or entity?")))))')
+             f'IF(OR($G{r}<1,$G{r}>12,$H{r}<1,ROUND($G{r},0)<>$G{r},ROUND($H{r},0)<>$H{r}),"Month not 1 to 12",IF($G{r}+$H{r}>13,"Runs past the year",'
+             f'IF(AND(OR($B{r}="OPEX",$B{r}="CAPEX"),$C{r}<>"",OR($C{r}={ea},$C{r}={eb})),"OK","Type or entity?")))))))')
         put(ws, f"W{r}", f'=IF(ISNUMBER(U{r}),IF({CL}="Unknown","Unknown",IF({CL}=0,0,SUM(I{r}:INDEX(I{r}:T{r},MAX(1,{CL}))))),U{r})', AMOUNT, color="5A6472")
         put(ws, f"X{r}", f'=IF(ISNUMBER(W{r}),MAX(0,MIN({CL},$G{r}+$H{r}-1)-$G{r}+1),W{r})', "0", color="5A6472")
         put(ws, f"Y{r}", f'=IF(ISNUMBER(W{r}),MAX(0,MIN(12,$G{r}+$H{r}-1)-MAX({CL},$G{r}-1)),W{r})', "0", color="5A6472")
@@ -380,7 +406,7 @@ def budget_sheet(wb, s):
         cell(ws, f"G{q}", f'=IF(ISNUMBER(F{q}),IF({CL}=0,0,COUNTIF({upto},"<>0")),F{q})', "0")
         cell(ws, f"U{q}", f'=IF({empty},"",SUM(I{q}:T{q}))', AMOUNT, bold=True)
         cell(ws, f"V{q}", f'=IF({empty},"",IF($A{q}="","Name missing",IF(COUNTIF({names},$A{q})=0,"Not in plan",IF(COUNTIF({act},$A{q})>1,"Name twice",'
-             f'IF(H{q}="Unknown","Set months closed",IF(H{q}>0,H{q}&" month(s) missing",IF(COUNT($I{q}:$T{q})>{CL},"Later month typed","OK")))))))')
+             f'IF(H{q}="Unknown","Set months closed",IF(H{q}>0,H{q}&" month(s) missing",IF({filled(f"$I{q}", f"$T{q}")}>{CL},"Later month typed","OK")))))))')
 
         # Forecast: one row for each plan row, all calculated
         k = f + i
@@ -393,7 +419,7 @@ def budget_sheet(wb, s):
             f'IF(AND({CL}=0,G{k}="None"),0,"Unknown")),"Unknown"))', SIGNED0, color="5A6472")
         put(ws, f"X{k}", f'=IF(ISNUMBER(W{k}),IF(ABS(W{k})<0.005,0,ABS(W{k})+ROW()/1000000),0)', "0.000000", color="5A6472")
         bad = f'SUMPRODUCT(({rng("C")}=$A{r})*({rng("AJ")}="Data missing"))'
-        cell(ws, f"V{k}", f'=IF(U{r}="","",IF({year}="","Set budget year",IF({CL}="Unknown","Set months closed",IF(U{r}="Unknown","Plan data missing",'
+        cell(ws, f"V{k}", f'=IF(U{r}="","",IF({unset(year)},"Set budget year",IF({CL}="Unknown","Set months closed",IF(U{r}="Unknown","Plan data missing",'
              f'IF(OR($A{r}="",COUNTIF({names},$A{r})>1),"Name missing or twice",IF(G{k}="Twice","Actuals twice",IF(AND(G{k}="None",{CL}>0),"No actuals row",IF(W{k}="Unknown","Actuals missing",'
              f'IF({bad}>0,"Contract data missing",IF(H{k}="Twice","Variance twice",IF(H{k}="None",IF(X{k}=0,"OK","No variance row"),'
              f'IF(OR(INDEX({var("X")},H{k})="Unknown",INDEX({var("Y")},H{k})="Unknown"),"Variance input missing","OK"))))))))))))')
@@ -402,7 +428,7 @@ def budget_sheet(wb, s):
         for m in range(12):
             c = L(9 + m)
             changes = (f'SUMPRODUCT(({rng("C")}=$A{r})*({rng("F")}<{c}${f - 1})*({rng("M")}<>"yes")'
-                       f'*{rng("E")}*{rng("L")})/1200')
+                       f',{rng("E")},{rng("L")})/1200')  # commas: a text in another row counts as 0
             cell(ws, f"{c}{k}", f'=IF($V{k}<>"OK","",IF({m + 1}<={CL},INDEX({c}${a}:{c}${a + n - 1},$G{k}),'
                  f'IF(AND({m + 1}>=$G{r},{m + 1}<$G{r}+$H{r}),{c}{r}+{changes}+$Y{k},0)))', AMOUNT)
         cell(ws, f"U{k}", f'=IF(V{k}="","",IF(V{k}="OK",SUM(I{k}:T{k})+E{k},"Unknown"))', AMOUNT, bold=True)
@@ -426,8 +452,9 @@ def budget_sheet(wb, s):
         f'IF(COUNT({block("U", p)})+COUNT({block("F", a)})=0,"",SUM({block("F", a)}))))')
     tot(f"U{ta}", total(block("U", a)))
     lost = (f'COUNTIF({block("V", a)},"Not in plan")+COUNTIF({block("V", a)},"Name missing")'
-            f'+COUNTIF({rng("AJ")},"No budget line")+COUNTIF({rng("AJ")},"Line not on Budget")')
-    tot(f"U{tf}", f'IF({year}="","Set budget year",IF({CL}="Unknown","Set months closed",{total(block("U", f), lost)}))')
+            f'+COUNTIF({rng("AJ")},"No budget line")+COUNTIF({rng("AJ")},"Line not on Budget")'
+            f'+COUNTIF({rng("AJ")},"Service name twice")')
+    tot(f"U{tf}", f'IF({unset(year)},"Set budget year",IF({CL}="Unknown","Set months closed",{total(block("U", f), lost)}))')
     tot(f"F{tf}", f'IF(ISNUMBER(U{tf}),U{tf}-U{tp},U{tf})', SIGNED0)
     tot(f"E{tf}", f'IF(ISNUMBER(U{tf}),SUM({block("E", f)}),"")')
     for m in range(12):
@@ -451,8 +478,11 @@ def budget_sheet(wb, s):
     ws.freeze_panes = "B5"
     put(ws, f"A{tf + 2}", "Actuals, contracts, variances and revisions find the budget line by its name, so the order of the rows does not matter. Write each name once in the plan and once in the actuals. "
         "An amount that moves to a later month is added to the year, not to one month.", color="3A424D")
-    put(ws, f"A{tf + 3}", NO_ROWS + f"The empty copy holds 25 lines at most. 'Unknown' means an input is missing; the Check column says which one.", color="3A424D")
-    page(ws, f"A1:V{tf + 3}")
+    put(ws, f"A{tf + 3}", NO_ROWS + f"The empty copy holds 25 lines at most. 'Unknown' means an input is missing; the Check column says which one. "
+        "Months after the end of the budget year are not counted: type only the months charged in this year.", color="3A424D")
+    put(ws, f"A{tf + 4}", "Sorting: the plan by all its blue columns (A to H). To sort actuals, first use Review > Unprotect Sheet, sort whole rows (A to T), then protect the sheet again. "
+        "Never sort only some of the blue columns: names and amounts would come apart.", color="3A424D")
+    page(ws, f"A1:V{tf + 4}")
     # Excel ignores manual page breaks when it fits to a width, so this sheet uses a fixed scale.
     ws.sheet_properties.pageSetUpPr.fitToPage = False
     ws.page_setup.fitToWidth = ws.page_setup.fitToHeight = None
@@ -526,7 +556,7 @@ def variance_sheet(wb, s):
         cell(ws, f"U{r}", f(f'IF($A{{r}}&$D{{r}}&$E{{r}}&$O{{r}}&$P{{r}}&$Q{{r}}="","",IF($A{{r}}="","Name missing",IF(COUNTIF({mine},$A{{r}})>1,"Name twice",'
              f'IF($V{{r}}="None","Not in plan",IF($V{{r}}="Twice","Name twice in plan",IF($J{{r}}="Unknown","Plan or actuals missing",'
              f'IF(AND(OR($G{{r}}>0,$O{{r}}="yes"),COUNT($D{{r}}:$E{{r}})<2),"Price or quantity missing",IF($X{{r}}="Unknown","Answer: does it last?",'
-             f'IF($Y{{r}}="Unknown","Answer: still to pay?",IF(AND(ABS($J{{r}})>={thr},ABS($J{{r}})>=0.005,$Q{{r}}=""),"Reason missing","OK"))))))))))'), wrap=True)
+             f'IF($Y{{r}}="Unknown","Answer: still to pay?",IF({unset(thr)},"Set threshold",IF(AND(ABS($J{{r}})>={thr},ABS($J{{r}})>=0.005,$Q{{r}}=""),"Reason missing","OK")))))))))))'), wrap=True)
         put(ws, f"V{r}", f(f'IF($A{{r}}="","",{once(names, "$A{r}")})'), "0", color="5A6472")
         put(ws, f"W{r}", f(f'IF($A{{r}}="","",{once(act, "$A{r}")})'), "0", color="5A6472")
         put(ws, f"X{r}", f('IF(ISNUMBER(J{r}),IF(O{r}="yes",IF(COUNT(D{r}:E{r})=2,D{r}*E{r}-B{r}*C{r},"Unknown"),IF(O{r}="no",0,'
@@ -547,10 +577,11 @@ def variance_sheet(wb, s):
             "A bold orange variance is over the threshold on the Read me sheet and needs a reason.",
             "'Not explained' above zero means the typed price and quantity do not match the invoices: check them first.",
             "'Unknown' = the last column names the input that is missing. Until it is typed, the line is unknown in the forecast and on the one page.",
-            NO_ROWS + "The row finds its budget line by name, so the order of the rows does not matter.")):
+            NO_ROWS + "The row finds its budget line by name, so the order of the rows does not matter.",
+            "Sorting: first use Review > Unprotect Sheet, sort whole rows (A to Q), then protect the sheet again. Never sort only some of the columns: names and amounts would come apart.")):
         put(ws, f"A{t + 2 + i}", x, color="3A424D")
     ws.conditional_formatting.add(f"J{V0}:J{last}", FormulaRule(
-        formula=[f'AND(ISNUMBER($J{V0}),ABS($J{V0})>={thr},{thr}<>"")'],
+        formula=[f'AND(ISNUMBER($J{V0}),ABS($J{V0})>={thr},COUNT({thr})=1)'],
         fill=PatternFill("solid", bgColor="FBDDBB"), font=Font(color="4F2700", bold=True)))
     unknown_colour(ws, f"B{V0}:T{t}", f"B{V0}")
     check_colour(ws, f"U{V0}:U{last}", f"U{V0}")
@@ -559,7 +590,7 @@ def variance_sheet(wb, s):
     numeric(ws, f"D{V0}:E{last}")
     widths(ws, [21, 10.5, 9, 10.5, 9, 8.5, 8.5, 11, 11, 12, 10.5, 10.5, 12, 10, 10, 12, 36, 11, 11, 17, 18, 9, 9, 12, 12])
     ws.freeze_panes = f"B{V0}"
-    page(ws, f"A1:U{t + 5}", tall=1 if not s.mine else 0)
+    page(ws, f"A1:U{t + 6}", tall=1 if not s.mine else 0)
     return ws
 
 
@@ -695,14 +726,14 @@ def revisions_sheet(wb, s):
         cell(ws, f"G{r}", f'=IF({filled(f"A{r}", f"F{r}")}=0,"",IF(OR(B{r}="",COUNT(C{r}:D{r})<2),"Unknown",D{r}-C{r}))', SIGNED0)
         a, b = f"$A${R0}:$A${last}", f"$B${R0}:$B${last}"
         later = f"SUMPRODUCT(({b}=B{r})*(({a}>A{r})+({a}=A{r})*(ROW({a})>ROW())))>0"
-        cell(ws, f"H{r}", f'=IF(G{r}="","",IF(OR(G{r}="Unknown",A{r}="",E{r}="",F{r}=""),"Data missing",IF(COUNTIF({lines},B{r})=0,"Line not found",IF({later},"Replaced later",'
+        cell(ws, f"H{r}", f'=IF(G{r}="","",IF(OR(G{r}="Unknown",COUNT(A{r})=0,E{r}="",F{r}=""),"Data missing",IF(COUNTIF({lines},B{r})=0,"Line not found",IF({later},"Replaced later",'
              f'IF(ABS(SUMIF({lines},B{r},{totals})-D{r})<0.5,"Yes","No: check Budget")))))', h="center")
     t = last + 1
     for c in range(1, 9):
         cell(ws, f"{L(c)}{t}", None, fill=PALE)
     cell(ws, f"A{t}", "Total", bold=True, fill=PALE)
     cell(ws, f"G{t}", f'=IF(COUNTIF(G{R0}:G{last},"Unknown")>0,"Unknown",SUM(G{R0}:G{last}))', SIGNED0, bold=True, fill=PALE)
-    put(ws, f"A{t + 2}", NO_ROWS + "A later date replaces an earlier change of the same line.", color="3A424D")
+    put(ws, f"A{t + 2}", NO_ROWS + "A later date replaces an earlier change of the same line. To sort, select all blue columns (A to F) of the rows and use Data > Sort.", color="3A424D")
     colour_if(ws, f"H{R0}:H{last}", f'AND(H{R0}<>"",H{R0}<>"Yes",H{R0}<>"Replaced later")')
     from_list(ws, f"B{R0}:B{last}", lines)
     dates_only(ws, f"A{R0}:A{last}")
@@ -739,10 +770,17 @@ def one_page(wb, s):
     unassessed = f"({all_contracts}-SUM(COUNTIF('{cn}'!$Q${c1}:$Q${c2},{KNOWN})))"
     no_forecast = f"COUNTIF('{bn}'!$U${f}:$U${f + n - 1},\"Unknown\")"
     checks = f"'Read me'!${s.col}${CHECK_FIRST}:${s.col}${CHECK_FIRST + N_CHECKS - 1}"
-    put(ws, "A4", f'=IF({all_contracts}+{all_lines}=0,"Nothing entered yet: this page says nothing about your contracts or budget.",'
+    entered = "+".join([all_contracts, all_lines] + [has_entry(x) for x in (
+        f"'{bn}'!$V${a}:$V${a + n - 1}", f"'{vn}'!$U${v1}:$U${v2}", f"'{s.name('Revisions')}'!$G${R0}:$G${rt - 1}")])
+    rows_off, errors = (f"'Read me'!${s.col}${x}" for x in (ROWS_CHECK, ERROR_CHECK))
+    stop = "Data check: NOT complete. CHECK INPUT: "
+    put(ws, "A4", f'=IFERROR(IF(N({errors})<>0,"{stop}"&{errors}&" cell(s) give an error. Do not use the figures on this page. See CHECKS on the Read me sheet.",'
+        f'IF(N({rows_off})<>0,"{stop}"&{rows_off}&" row(s) typed but not calculated, or not in the forecast. See CHECKS on the Read me sheet.",'
+        f'IF({entered}=0,"Nothing entered yet: this page says nothing about your contracts or budget.",'
         f'IF(AND(COUNT({checks})={N_CHECKS},SUM({checks})=0),"Data check: complete. Every contract and budget line could be calculated.",'
         f'"Data check: NOT complete. "&{unassessed}&" of "&{all_contracts}&" contracts and "&{no_forecast}&" of "&{all_lines}'
-        f'&" budget lines cannot be calculated. See CHECKS on the Read me sheet."))', bold=True)
+        f'&" budget lines cannot be calculated. See CHECKS on the Read me sheet."))))'
+        f',"{stop}a formula gives an error. Do not use the figures on this page. See CHECKS on the Read me sheet.")', bold=True)
     colour_if(ws, "A4:H4", 'LEFT($A$4,20)<>"Data check: complete"')
 
     def part(r0, col, by, crit):
@@ -821,11 +859,12 @@ def one_page(wb, s):
             cell(ws, f"{c}{r}", f'=IF(COUNT({order})<{k + 1},"",IF({x}="","Missing",{x}))',
                  fmt, h="center" if c in "BCDE" else "left" if c in "GH" else None)
     ahead = s.setting("ahead")
-    put(ws, "A28", f'=IF({all_contracts}=0,"No contracts entered: nothing was assessed.",IF({s.setting("as_of")}="","As-of date missing: no contract can be assessed.",'
-        f'IF({ahead}="","Look-ahead days missing on the Read me sheet: this list is not complete.",'
+    put(ws, "A28", f'=IFERROR(IF(N({errors})+N({rows_off})<>0,"This list may not be complete: see the first line of this page.",IF({all_contracts}=0,"No contracts entered: nothing was assessed.",IF({unset(s.setting("as_of"))},"As-of date missing: no contract can be assessed.",'
+        f'IF({unset(ahead)},"Look-ahead days missing on the Read me sheet: this list is not complete.",'
         f'IF({unassessed}>0,{unassessed}&" of "&{all_contracts}&" contracts cannot be assessed: data missing. ","")'
         f'&IF(COUNT({order})>6,COUNT({order})-6&" more on the Contracts sheet.",IF({unassessed}>0,"See the Status column on the Contracts sheet.",'
-        f'"No other contract must start within "&{ahead}&" days.")))))', color="3A424D")
+        f'"No other contract must start within "&{ahead}&" days."))))))'
+        f',"This list is not complete: a formula gives an error.")', color="3A424D")
     colour_if(ws, "A28:H28", 'ISERROR(SEARCH("No other contract",$A$28))')
     colour_if(ws, "C22:H27", 'C22="Missing"')
     colour_if(ws, "B7:F10", 'ISTEXT(B7)*(B7<>"")')
@@ -873,7 +912,7 @@ def read_me(ws, sets):
         "and whether an overspend comes from price, volume or timing. Plain formulas: no macros, no links to other files, nothing to sign in to.",
         "1. Read the filled sheets first: Contracts, Budget, Variance, Renewal options, Revisions, One page.",
         "2. Fill column D below, then the blue cells on the sheets whose names begin with 'My'. They have the same formulas and are empty.",
-        "3. Only the blue cells can be changed. The sheets are protected without a password: Review > Unprotect Sheet.",
+        "3. Only the blue cells can be changed. Rows cannot be inserted or deleted: clear the cells instead. The sheets are protected without a password (Review > Unprotect Sheet).",
         "4. A blank is never read as zero. The row, the totals and the one page show 'Unknown' until it is typed. Type 0 if there is none.",
     ]
     for i, t in enumerate(text):
@@ -896,11 +935,13 @@ def read_me(ws, sets):
     checks = ["Contracts whose budget line is not on the Budget sheet", "Budget lines written more than once",
               "Variances over the threshold without a reason", "Variances not explained by price, volume or timing",
               "Revisions that do not agree with the Budget sheet",
-              "Contracts with an input missing", "Budget lines with an input missing",
+              "Contracts with an input missing or not usable", "Budget lines with an input missing or not usable",
               "Closed months or lines without an actual amount",
               "Actuals or variance rows: input or name missing",
               "Budget lines that cannot be forecast", "Entries below or on a Total row, which are not counted",
-              "Settings not filled"]
+              "Settings not filled, or text where a number belongs",
+              "Contracts whose service name is written more than once", "Rows typed but not calculated, or not in the forecast",
+              "Cells that give an error"]
     for i, label in enumerate(checks):
         q = r + 1 + i
         cell(ws, f"A{q}", label)
@@ -911,7 +952,10 @@ def read_me(ws, sets):
                            "See the Status column, and the last column, on the Contracts sheet.", "See the Check column of the plan.",
                            "A missing invoice is not a saving. Type 0 if nothing was invoiced.", "See the Check column of the actuals, and the last column on the Variance sheet.",
                            "See the Check column of the forecast.", "Move them into the table, or use a second file.",
-                           "Only the second entity may stay empty.")[i], color="3A424D", h="left")
+                           "Only the second entity may stay empty. Type numbers without a unit or a currency.",
+                           "They would count twice. Give each contract its own name.",
+                           "A row was inserted, deleted or typed outside the table. Move the entry into an empty blue row.",
+                           "See the cells that begin with #. The figures on the one page cannot be used.")[i], color="3A424D", h="left")
         for s in sets:
             p, a, f = budget_rows(s)
             n = s.n_lines
@@ -933,42 +977,61 @@ def read_me(ws, sets):
             cl = f"'{s.name('Contracts')}'!$C${C0}:$C${C0 + s.n_contracts - 1}"
             cs = f"'{s.name('Contracts')}'!$A${C0}:$A${C0 + s.n_contracts - 1}"
             v, e = f"'{s.name('Variance')}'!", V0 + s.n_lines - 1
+            numbers = f"{s.setting('as_of')}:{s.setting('closed').split('!')[1]},{s.setting('window')}:{s.setting('threshold').split('!')[1]}"
+            days = numbers.split(",")[1]
+            # Rows with an entry anywhere on the sheet, less the headings and notes, less the rows that got a result.
+            uncounted = []
+            for base, columns, tables, results in (
+                    ("Contracts", "ABCDEFGHIJKLM", [(C0, s.n_contracts)], [cq]),
+                    ("Budget", "ABCDEFGHIJKLMNOPQRST", [(p, n), (a, n), (f, n)], [pv, av, col(b, "V", f, n)]),
+                    ("Variance", "ADEOPQ", [(V0, n)], [vu]),
+                    ("Revisions", "ABCDEF", [(R0, s.n_revisions)], [col(rn, "G", R0, s.n_revisions)])):
+                sheet = ws.parent[s.name(base)]
+                any_entry = "+".join(f"({wide(chr(39) + sheet.title + chr(39) + '!', x)}<>\"\")" for x in columns)
+                uncounted.append(f"SUMPRODUCT(({any_entry}>0)*1)-{fixed_rows(sheet, columns, *tables)}-" + "-".join(map(has_entry, results)))
             rv = f"'{s.name('Revisions')}'!$H${R0}:$H${R0 + s.n_revisions - 1}"
             formula = [
                 f'=SUMPRODUCT(({cs}<>"")*(COUNTIF({lines},{cl})=0))',
                 f'=SUMPRODUCT(({lines}<>"")*(COUNTIF({lines},{lines})>1))',
-                f'=IF({s.setting("threshold")}="",IF({filled(cs.split(":")[0], cs.split(":")[1])}+{filled(*lines.split(":"))}=0,0,"Set threshold"),COUNTIF({v}$U${V0}:$U${e},"Reason missing"))',
+                f'=IF({unset(s.setting("threshold"))},IF({filled(cs.split(":")[0], cs.split(":")[1])}+{filled(*lines.split(":"))}=0,0,"Set threshold"),COUNTIF({v}$U${V0}:$U${e},"Reason missing"))',
                 f'=COUNTIF({v}$N${V0}:$N${e},">0.5")+COUNTIF({v}$N${V0}:$N${e},"<-0.5")',
                 f'=COUNTIF({rv},"Line not found")+COUNTIF({rv},"No*")+COUNTIF({rv},"Data missing")',
-                f'=SUMPRODUCT(({cq}<>"")*1)-SUMPRODUCT({good}*ISNUMBER(MATCH({cq},{KNOWN},0))*({col(ct, "AJ", C0, s.n_contracts)}="OK")*({col(ct, "H", C0, s.n_contracts)}<>""))',
+                f'=SUMPRODUCT(({cq}<>"")*1)-SUMPRODUCT({good}*ISNUMBER(MATCH({cq},{KNOWN},0))*({col(ct, "AJ", C0, s.n_contracts)}="OK")*({col(ct, "R", C0, s.n_contracts)}<>"Check contract"))',
                 f'=SUMPRODUCT(({pv}<>"")*({pv}<>"OK"))',
                 f'=SUM({col(b, "H", a, n)})+SUMPRODUCT(({pv}<>"")*(COUNTIF({col(b, "A", a, n)},{lines})=0))*({b}$B$4<>0)',
                 f'=SUMPRODUCT(({av}<>"")*({av}<>"OK"))+SUMPRODUCT(({vu}<>"")*({vu}<>"OK")*({vu}<>"Reason missing"))'
                 f'+SUMPRODUCT(({pv}<>"")*(COUNTIF({col(s_v, "A", V0, n)},{lines})=0))',
                 f'=COUNTIF({col(b, "U", f, n)},"Unknown")',
                 f"={below}",
-                f'=IF({filled(*cs.split(":"))}+{filled(*lines.split(":"))}=0,0,SUMPRODUCT((${s.col}${SETTING_FIRST}:${s.col}${SETTING_ROW["entity_a"]}="")*1))',
+                f'=IF({filled(*cs.split(":"))}+{filled(*lines.split(":"))}=0,0,6-COUNT({numbers})+COUNTIF({days},"<0")+({s.setting("currency")}="")+({s.setting("entity_a")}=""))',
+                f'=SUMPRODUCT(({cs}<>"")*(COUNTIF({cs},{cs})>1))',
+                "=" + "+".join([f"ABS({x})" for x in uncounted] + [f'ABS({has_entry(pv)}-{has_entry(col(b, "V", f, n))})']),
+                "=" + "+".join(f'SUMPRODUCT(1-ISNUMBER(({wide(sh, "A", end)}="")*1))' for sh, end in (
+                    (ct, "AJ"), (b, "Y"), (s_v, "Y"), (f"'{s.name('Renewal options')}'!", "E"), (rn, "H"))),
             ][i]
-            cell(ws, f"{s.col}{q}", formula, "0", h="center", bold=True)
+            cell(ws, f"{s.col}{q}", f'=IFERROR({formula[1:]},"Error")', "0", h="center", bold=True)
     assert (r + 1, len(checks)) == (CHECK_FIRST, N_CHECKS)
     last = r + len(checks)
     ws.conditional_formatting.add(f"C{r + 1}:D{last}", FormulaRule(
-        formula=[f"C{r + 1}>0"], fill=PatternFill("solid", bgColor="F8D7DA"), font=Font(color="5C0A14", bold=True)))
+        formula=[f"C{r + 1}<>0"], fill=PatternFill("solid", bgColor="F8D7DA"), font=Font(color="5C0A14", bold=True)))
     q = last + 2
     band(ws, q, 1, 5, "LIMITS", GREY)
     for i, t in enumerate([
         "No tax, no currency conversion, no discounting of later years, no depreciation of CAPEX. This is not accounting or legal advice.",
         "Notice days are calendar days to the day the supplier must have the notice. Read the contract: some ask for a set form, or for the end of a month or quarter.",
+        CONTINUED,
         "After a renewal, enter the new end date and set the price change again. Otherwise the increase is counted twice.",
         "Every closed month needs an actual amount and every difference an answer (does it last, is it still to pay). Until then the forecast stays unknown.",
         "Prices and quantities are averages for the period. A line that changes in mid-period shows a remainder under 'Not explained'.",
     ]):
         put(ws, f"A{q + 1 + i}", t)
-    put(ws, f"A{q + 7}", "Umut Becan. CC BY 4.0. Source and updates: it-leadership-playbooks on GitHub.", color="3A424D")
+    put(ws, f"A{q + 8}", "Umut Becan. CC BY 4.0. Source and updates: it-leadership-playbooks on GitHub.", color="3A424D")
     dates_only(ws, f"C{SETTING_ROW['as_of']}:D{SETTING_ROW['year']}")
     numeric(ws, f"C{SETTING_ROW['closed']}:D{SETTING_ROW['closed']}", "whole", 0, 12, "Type 0 to 12.")
+    numeric(ws, f"C{SETTING_ROW['window']}:D{SETTING_ROW['ahead']}", "whole", 0, 3650, "Type whole days, 0 or more.")
+    numeric(ws, f"C{SETTING_ROW['threshold']}:D{SETTING_ROW['threshold']}", what="Type a number, 0 or more, without the currency.")
     widths(ws, [30, 25, 14, 18, 78])
-    page(ws, f"A1:E{q + 7}", tall=1)
+    page(ws, f"A1:E{q + 8}", tall=1)
 
 
 def workbook():
@@ -985,6 +1048,8 @@ def workbook():
         lock = sheet.protection
         lock.sheet = True  # no password: it stops slips, not people
         lock.formatCells = lock.formatColumns = lock.formatRows = lock.sort = lock.autoFilter = False
+        if sheet.title.lower().endswith("variance"):
+            lock.sort = True  # Excel could sort only part of a row here
     wb.active = 1
     for sheet in wb:
         sheet.sheet_view.tabSelected = sheet.title == "Contracts"
