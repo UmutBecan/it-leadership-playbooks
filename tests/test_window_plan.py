@@ -68,9 +68,10 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(p["batches"][0]["end"], "2026-11-20T19:00:00")  # 10 GB at 10 GB/h from 18:00
         self.assertEqual(p["batches"][1]["start"], "2026-11-20T19:00:00")
 
-    def test_tier_beats_wave(self):
+    def test_strict_late_wave_unit_runs_last(self):
         p = plan([row("user-001", "HR", 1), row("user-002", "Field operations", 1)])
-        self.assertEqual(p["batches"][0]["business_unit"], "Field operations")  # T0 before T2
+        self.assertEqual([b["business_unit"] for b in p["batches"]],
+                         ["HR", "Field operations"])  # wave 1 (T2) before wave 3 (T0)
 
     def test_deterministic(self):
         rows = [row(f"user-{i:03d}", "HR" if i % 2 else "Finance", i % 5 + 1) for i in range(20)]

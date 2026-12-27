@@ -20,7 +20,7 @@ For each service in scope record: owner, users and units, dependencies (other sy
 | What is the worst thing that could go wrong for you? | Sets rollback criteria |
 | Who decides for your unit during the window? | Names the approver and the contact |
 
-Put the answers in one table (see `templates/business-unit-tolerance-matrix.csv`).
+Put the answers in one table (see [`business-unit-tolerance-matrix.csv`](../templates/business-unit-tolerance-matrix.csv)).
 
 ## Step 3: Turn answers into tiers
 
@@ -41,11 +41,11 @@ Choose the cutover window by the strictest unit in the wave, then check it again
 
 ## Step 5: Prepare before the window
 
-- Build the new service and **check parity with the old one**: certificates and keys, service accounts, authentication settings, network address translation and firewall rules, mail relay permissions, names and aliases (`templates/parity-checklist.md`). Most surprises come from small differences between old and new.
+- Build the new service and **check parity with the old one**: certificates and keys, service accounts, authentication settings, network address translation and firewall rules, mail relay permissions, names and aliases ([`parity-checklist.md`](../templates/parity-checklist.md)). Most surprises come from small differences between old and new.
 - Rehearse the cutover once with real data volumes and time it.
-- Write the runbook with an owner and a clock for every step (`templates/cutover-runbook-template.md`).
+- Write the runbook with an owner and a clock for every step ([`cutover-runbook-template.md`](../templates/cutover-runbook-template.md)).
 - Decide rollback criteria and a **point of no return** with a time, before the window starts.
-- Announce early and twice, in plain language: what changes, when, what users must do beforehand, what will be unavailable, and where to get help (`templates/user-announcement-template.md`).
+- Announce early and twice, in plain language: what changes, when, what users must do beforehand, what will be unavailable, and where to get help ([`user-announcement-template.md`](../templates/user-announcement-template.md)).
 
 ## Step 6: Cutover
 
@@ -71,3 +71,7 @@ Write a short review: planned versus actual times, what surprised us, what the c
 - No point of no return, so the rollback decision is made late and under pressure.
 - Telling users after the fact.
 - Decommissioning the old service the day the new one works.
+
+## Next step
+
+[Microsoft 365 Weekend Migration Kit](../kits/microsoft-365-weekend-migration/README.md): cutover runbook, parity checklist, user announcement and a script that checks whether the data fits the window.

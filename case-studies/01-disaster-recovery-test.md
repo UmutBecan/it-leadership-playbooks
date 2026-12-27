@@ -65,6 +65,8 @@ Give management one page: scope, what was confirmed, how long it took and what w
 
 ## Reusable checklist
 
+Fill-in versions: [test plan](../templates/disaster-recovery-test-plan.md) and [one-page report](../templates/disaster-recovery-test-report.md).
+
 - [ ] System list with owner, dependencies and start-up order
 - [ ] Definition of working and verification step per system
 - [ ] Routing and firewall change list, prepared and reviewed

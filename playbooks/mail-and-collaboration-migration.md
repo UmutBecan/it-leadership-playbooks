@@ -36,7 +36,7 @@ Say plainly: the cutover window (for example Friday evening to Monday morning), 
 
 ### 4. Cutover
 
-Lower DNS record lifetimes beforehand. At the window: stop the old service for writes, final sync, switch mail routing, validate sending and receiving in both directions, validate the personal file area and remote access, publish the sign-in details to users through a separate channel.
+Lower DNS record lifetimes beforehand. At the window: stop the old service for writes, final sync, switch mail routing, then validate sending and receiving in both directions, validate the personal file area and remote access, publish the sign-in details to users through a separate channel. Keep a route for mail that still arrives at the old side for at least 72 hours.
 
 ### 5. After
 
@@ -49,3 +49,7 @@ Units with heavy calendar use, field staff on mobile only, and executive assista
 ## Evidence
 
 Inventory of mailboxes and applications that send mail, communication sent, the runbook with actual times, validation results, issue list and closing review.
+
+## Next step
+
+[Microsoft 365 Weekend Migration Kit](../kits/microsoft-365-weekend-migration/README.md): cutover runbook, parity checklist, user announcement and a script that checks whether the data fits the window.

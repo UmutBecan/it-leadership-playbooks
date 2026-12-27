@@ -89,8 +89,33 @@ def read_inventory(path):
     return rows
 
 
+def merge_strictest(a, b):
+    """Combine two rows of one unit: lowest tier, latest wave, smallest outage. Blanks do not count."""
+    outages = [x["max_outage_h"] for x in (a, b) if x["max_outage_h"] is not None]
+    waves = [x["wave"] for x in (a, b) if x["wave"] != LAST]
+    out = {"name": a["name"], "tier": min(a["tier"], b["tier"]),
+           "wave": max(waves, default=LAST), "max_outage_h": min(outages, default=None)}
+    if a.get("unclear") or b.get("unclear"):
+        out["unclear"] = True
+    return out
+
+
+def priority(entry):
+    """Wave ascending, then tolerant tiers (T3) before strict ones (T0).
+
+    Units without a tier or a wave come after the complete ones, units missing from the matrix last.
+    """
+    if entry is None:
+        return (2, LAST, 0)
+    incomplete = LAST in (entry["tier"], entry["wave"])
+    return (int(incomplete), entry["wave"], -entry["tier"])
+
+
 def read_tolerance(path):
-    """Read the repo's tolerance matrix: tier, wave and max outage per unit."""
+    """Read the repo's tolerance matrix: tier, wave and max outage per unit.
+
+    A unit with several service rows is planned by its strictest values.
+    """
     need = ("Business unit", "Max outage (hours)", "Tier (T0-T3)", "Wave")
     out = {}
     with open(path, newline="", encoding="utf-8-sig") as f:
@@ -102,15 +127,18 @@ def read_tolerance(path):
             key = unit_key(r["Business unit"])
             if not key:
                 continue
-            m = re.fullmatch(r"\s*T(\d)\s*", r["Tier (T0-T3)"] or "", flags=re.I)
+            m = re.fullmatch(r"\s*T([0-3])\s*", r["Tier (T0-T3)"] or "", flags=re.I)
             wave = (r["Wave"] or "").strip()
             outage = (r["Max outage (hours)"] or "").strip()
-            out[key] = {
+            entry = {
                 "name": strip_example(r["Business unit"]),
                 "tier": int(m.group(1)) if m else LAST,
-                "wave": int(wave) if wave.isdigit() else LAST,
+                "wave": int(wave) if wave.isdecimal() else LAST,
                 "max_outage_h": number(outage, "Max outage (hours)") if outage else None,
             }
+            if (not m and (r["Tier (T0-T3)"] or "").strip()) or (wave and not wave.isdecimal()):
+                entry["unclear"] = True  # written but unreadable; the plan warns even if another row is clear
+            out[key] = merge_strictest(out[key], entry) if key in out else entry
     return out
 
 
@@ -141,8 +169,7 @@ def build_plan(rows, tol, start, end, mail_rate, file_rate, concurrency,
         t = tol.get(unit_key(r["unit"]))
         secs = round(r["mailbox_gb"] / lane_mail * 3600 + r["drive_gb"] / lane_file * 3600)
         items.append(dict(r, secs=secs, key=(
-            t["tier"] if t else LAST, t["wave"] if t else LAST,
-            unit_key(r["unit"]), -secs, r["id"])))
+            priority(t), unit_key(r["unit"]), -secs, r["id"])))
     items.sort(key=lambda i: i["key"])
 
     lanes = [(0, n) for n in range(concurrency)]
@@ -157,13 +184,13 @@ def build_plan(rows, tol, start, end, mail_rate, file_rate, concurrency,
         k = unit_key(i["unit"])
         b = batches.setdefault(k, {
             "unit": tol[k]["name"] if k in tol else i["unit"], "in_matrix": k in tol,
-            "tier": i["key"][0], "wave": i["key"][1],
+            "priority": i["key"][0],
             "items": 0, "mailbox_gb": 0.0, "drive_gb": 0.0, "s": i["s"], "e": i["e"]})
         b["items"] += 1
         b["mailbox_gb"] += i["mailbox_gb"]
         b["drive_gb"] += i["drive_gb"]
         b["s"], b["e"] = min(b["s"], i["s"]), max(b["e"], i["e"])
-    ordered = sorted(batches.items(), key=lambda kv: (kv[1]["tier"], kv[1]["wave"], kv[0]))
+    ordered = sorted(batches.items(), key=lambda kv: (kv[1]["priority"], kv[0]))
 
     window_s = round((end - start).total_seconds())
     transfer_s = max(i["e"] for i in items)
@@ -190,6 +217,12 @@ def build_plan(rows, tol, start, end, mail_rate, file_rate, concurrency,
                         "tolerance: " + ", ".join(u or "(blank)" for u in unknown) + ".")
     rollback_outage_h = (roll_s + ttl_s) / 3600
     for k, b in ordered:
+        t = tol.get(k)
+        if t and (t.get("unclear") or LAST in (t["tier"], t["wave"])):
+            warnings.append(f"{b['unit']}: a tier or wave in the matrix is blank or cannot be read; "
+                            "write tiers as T0 to T3 and waves as whole numbers.")
+        if tol.get(k, {}).get("tier") == 0:
+            warnings.append(f"{b['unit']}: tier T0 needs a parallel run, not a cutover window.")
         mo = tol.get(k, {}).get("max_outage_h")
         if mo is not None and rollback_outage_h > mo:
             warnings.append(f"{b['unit']}: a rollback means up to {rollback_outage_h:g} h of disruption "

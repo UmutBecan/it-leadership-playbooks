@@ -11,6 +11,7 @@ Compare the old and the new service point by point before the window. Difference
 | Network | Address translation, firewall rules, routing, load balancer targets | | | |
 | Traffic proof | After repointing, real traffic reaches the new service (not the old) | | | |
 | Mail | Relay permissions, send connectors, restrictions on the old mail server | | | |
+| Sender authentication (mail moves) | SPF covers every service that sends for the domain; DKIM and DMARC work with the new service | | | |
 | Integrations | Applications and devices that call the service | | | |
 | Scheduled jobs | Tasks, backups, reports, scripts | | | |
 | Monitoring | Alerts and dashboards point to the new service | | | |

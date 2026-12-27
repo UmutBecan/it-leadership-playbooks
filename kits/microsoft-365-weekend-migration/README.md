@@ -24,6 +24,20 @@ Not for: very large migrations that need several waves over months. For those, s
 1. Open the [cutover runbook template](../../templates/cutover-runbook-template.md) and copy it.
 2. Fill in the header table and the point-of-no-return line first. Everything else follows from those.
 
+## Copy before the weekend
+
+If your migration tool supports incremental sync, start the mail batches and file copies days before the window, while MX still points to the old service. Then only the changes have to move in the window. In that case give `window_plan.py` the size still to be copied in the window, not the full mailbox and drive sizes.
+
+## Mail records before and after the MX change
+
+The [cutover runbook](../../templates/cutover-runbook-template.md) has a block named "Mail moves only": what to prepare in DNS before the window, and what to check after the MX change. Some of it depends on the migration method, so read the Microsoft page for yours:
+
+- [IMAP migration from Gmail](https://learn.microsoft.com/en-us/exchange/mailbox-migration/migrating-imap-mailboxes/migrate-g-suite-mailboxes): moves mail only, not calendars or contacts. Microsoft wrote this page for consumer Gmail accounts; from Google Workspace, use the Google Workspace batch below. The page recommends an MX TTL of 3,600 seconds or less before the migration starts, and says to wait at least 72 hours after the MX change before you delete the batch.
+- [Completing a Google Workspace batch](https://learn.microsoft.com/en-us/exchange/mailbox-migration/completion-gspace-migration-batch-neweac): completion runs one more incremental sync and forwards mail from Google Workspace to Microsoft 365. Because it changes where mail goes, set the batch to complete manually and complete it after the go decision. If you roll back later, remove that forwarding too; changing MX back does not. Assign the Exchange license only after the batch has started, and within 30 days.
+- [DKIM for your own domain](https://learn.microsoft.com/en-us/defender-office-365/email-authentication-dkim-configure): Microsoft 365 needs two CNAME records per sending domain. Take the values from your own tenant.
+
+To check the published records from outside: `npx github:UmutBecan/security-operations-toolkit mail yourdomain.com` (Node.js 20 or later and Git).
+
 ## Plan the window in one command
 
 [`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. Get the files first:
@@ -82,9 +96,9 @@ Exit codes: `0` FITS, `1` AT RISK, `2` DOES NOT FIT, `3` bad input (for example 
 
 How the numbers are decided:
 
-- **Order.** Units sort by tier (T0 first), then wave, from the tolerance matrix, then largest item first. A unit missing from the matrix runs last and the verdict is at best AT RISK. The matrix's `Example:` prefix is ignored when matching names.
+- **Order.** Units sort by wave, then by tier with the most tolerant first (T3 down to T0), both from the tolerance matrix, then by unit name, then largest item first. With several lanes, items of different units can overlap. A unit without a tier or a wave runs after those. A unit missing from the matrix runs last and the verdict is at best AT RISK. A unit with several service rows is planned by its strictest row: the lowest tier, the smallest maximum outage and the latest wave found in any of them. Remove rows for services that do not move in this window from the copy you give the tool. The matrix's `Example:` prefix is ignored when matching names.
 - **Latest go/no-go = window end - rollback duration - MX TTL.** After that time a rollback can no longer finish, and the old MX value could not be back in resolvers' caches, before the window ends. Transfer plus validation must end before it; the gap is the slack.
-- **Verdict.** DOES NOT FIT: negative slack, a window shorter than validation + rollback + TTL, or one item alone longer than the window. AT RISK: slack under the safety margin (a percentage of transfer time), a unit not in the matrix, or a rollback (rollback time + TTL) longer than a unit's maximum outage. Otherwise FITS.
+- **Verdict.** DOES NOT FIT: negative slack, a window shorter than validation + rollback + TTL, or one item alone longer than the window. AT RISK: slack under the safety margin (a percentage of transfer time), a unit not in the matrix, a tier or wave that is blank or cannot be read (write tiers as T0 to T3, waves as whole numbers), a tier T0 unit in the plan (it needs a parallel run, not a cutover window), or a rollback (rollback time + TTL) longer than a unit's maximum outage. Otherwise FITS.
 
 **Feeding the runbook.** Copy the `Latest go/no-go` time into the [cutover runbook](../../templates/cutover-runbook-template.md) line `Point of no return` as the hard limit for `Time:`, name the decision maker in `Decision by:`, and paste the `--markdown` table under the steps. Most teams will set the working decision time earlier than the computed latest time; the tool tells you where the cliff is, not where you want to stand.
 
@@ -120,7 +134,7 @@ Go/no-go before the MX cutover. Suggested criteria to adapt (these are template 
 
 No-go (roll back, or do not start) if any is false at the decision time written in the runbook. Roll back before the point of no return; after it, you carry on forward and use the known-issue notes.
 
-Source of the method: [Weekend mail and file migration](../../case-studies/09-weekend-mail-and-file-migration.md). It states the five requirements agreed up front, a Friday-to-the-following-week schedule, four surprises (archive limits, leftover test data, provider notifications, lost sharing links) and a closing checklist. It reports no numbers, so this kit adds none.
+Source of the method: [Weekend mail and file migration](../../case-studies/09-weekend-mail-and-file-migration.md). It states the five requirements agreed up front, a Friday-to-the-following-week schedule, four surprises (archive limits, leftover test data, provider notifications, lost sharing links) and a closing checklist. It reports no numbers, so this kit adds none. In that move the DNS change came on Friday evening and mail caught up over the weekend; personal files went to a company file server the following week. This kit instead validates first and changes MX after the go decision, and it can plan files inside the window. If your files move later, set `drive_gb` to 0 and plan them separately.
 
 ## The four templates, Friday to Monday
 
