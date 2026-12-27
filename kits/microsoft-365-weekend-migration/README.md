@@ -24,6 +24,20 @@ Not for: very large migrations that need several waves over months. For those, s
 1. Open the [cutover runbook template](../../templates/cutover-runbook-template.md) and copy it.
 2. Fill in the header table and the point-of-no-return line first. Everything else follows from those.
 
+## Copy before the weekend
+
+If your migration tool supports incremental sync, start the mail batches and file copies days before the window, while MX still points to the old service. Then only the changes have to move in the window. In that case give `window_plan.py` the size still to be copied in the window, not the full mailbox and drive sizes.
+
+## Mail records before and after the MX change
+
+The [cutover runbook](../../templates/cutover-runbook-template.md) has a block named "Mail moves only": what to prepare in DNS before the window, and what to check after the MX change. Some of it depends on the migration method, so read the Microsoft page for yours:
+
+- [IMAP migration from Gmail](https://learn.microsoft.com/en-us/exchange/mailbox-migration/migrating-imap-mailboxes/migrate-g-suite-mailboxes): moves mail only, not calendars or contacts. Microsoft recommends an MX TTL of 3,600 seconds or less before the migration starts, and says to let the batch run for at least 72 hours before you delete it.
+- [Completing a Google Workspace batch](https://learn.microsoft.com/en-us/exchange/mailbox-migration/completion-gspace-migration-batch-neweac): completion runs one more incremental sync and forwards mail from Google Workspace to Microsoft 365. Because it changes where mail goes, complete the batch after the go decision. Assign the Exchange license only after the batch has started, and within 30 days.
+- [DKIM for your own domain](https://learn.microsoft.com/en-us/defender-office-365/email-authentication-dkim-configure): Microsoft 365 needs two CNAME records per sending domain. Take the values from your own tenant.
+
+To check the published records from outside: `npx github:UmutBecan/security-operations-toolkit mail yourdomain.com` (Node.js 20 or later and Git).
+
 ## Plan the window in one command
 
 [`tools/window_plan.py`](tools/window_plan.py) answers the question you cannot answer by feel before Friday: does the data fit the window, which batch runs when, and by what time must the go/no-go decision be made. Python 3.10+, standard library only. Get the files first:
@@ -120,7 +134,7 @@ Go/no-go before the MX cutover. Suggested criteria to adapt (these are template 
 
 No-go (roll back, or do not start) if any is false at the decision time written in the runbook. Roll back before the point of no return; after it, you carry on forward and use the known-issue notes.
 
-Source of the method: [Weekend mail and file migration](../../case-studies/09-weekend-mail-and-file-migration.md). It states the five requirements agreed up front, a Friday-to-the-following-week schedule, four surprises (archive limits, leftover test data, provider notifications, lost sharing links) and a closing checklist. It reports no numbers, so this kit adds none.
+Source of the method: [Weekend mail and file migration](../../case-studies/09-weekend-mail-and-file-migration.md). It states the five requirements agreed up front, a Friday-to-the-following-week schedule, four surprises (archive limits, leftover test data, provider notifications, lost sharing links) and a closing checklist. It reports no numbers, so this kit adds none. In that move the DNS change came on Friday evening and mail caught up over the weekend; personal files went to a company file server the following week. This kit instead validates first and changes MX after the go decision, and it can plan files inside the window. If your files move later, set `drive_gb` to 0 and plan them separately.
 
 ## The four templates, Friday to Monday
 
