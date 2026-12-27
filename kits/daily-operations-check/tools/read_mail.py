@@ -231,7 +231,7 @@ def open_csv(path, encoding=None):
     delim = max(",;\t", key=first.count)
     csv.field_size_limit(50_000_000)
     try:
-        rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delim) if any(c.strip() for c in r)]
+        rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delim, strict=True) if any(c.strip() for c in r)]
     except csv.Error as e:
         raise InputError(f"{path}: {e}")
     return [c.strip() for c in rows[0]], rows[1:], delim
