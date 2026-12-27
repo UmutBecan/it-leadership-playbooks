@@ -2,6 +2,8 @@
 
 Copy and fill in before a planned failover and fail-back. The method behind it: [Running a full disaster recovery test](../case-studies/01-disaster-recovery-test.md). Record the outcome in the [test report](disaster-recovery-test-report.md).
 
+The [recovery test kit](../kits/disaster-recovery-test/README.md) has a [filled example](../kits/disaster-recovery-test/example/plan-excerpt.md) and a script that works out the start-up order from the "Depends on" column and creates an empty time log.
+
 | Field | Entry |
 |---|---|
 | Scope: in | |

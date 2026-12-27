@@ -26,6 +26,8 @@ Bring everything down without losing data. Then bring everything back up in an o
 | 7. Stop hypervisors, then storage | 7. User-facing applications |
 | 8. Network and power last | 8. Health checks, then release to users |
 
+This is a general order. To work out your own from a list of systems and dependencies, use [`dr_order.py`](../kits/disaster-recovery-test/README.md); it prints both directions and names any loop, such as a host that needs a name service running on itself.
+
 ## Checklists
 
 **Before:** backup verified, contacts informed, change approved, runbook open, rollback decided.

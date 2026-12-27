@@ -1,6 +1,6 @@
 # Running a full disaster recovery test: method and checklist
 
-*A reusable method. No organization, supplier or system is described; the examples are generic.*
+*The method comes from coordinating full failover and fail-back tests.*
 
 ## Why test
 
@@ -66,6 +66,8 @@ Give management one page: scope, what was confirmed, how long it took and what w
 ## Reusable checklist
 
 Fill-in versions: [test plan](../templates/disaster-recovery-test-plan.md) and [one-page report](../templates/disaster-recovery-test-report.md).
+
+Scripts and a complete invented example: [recovery test kit](../kits/disaster-recovery-test/README.md). It works out the start-up order and reports recovery time and data loss against target.
 
 - [ ] System list with owner, dependencies and start-up order
 - [ ] Definition of working and verification step per system
