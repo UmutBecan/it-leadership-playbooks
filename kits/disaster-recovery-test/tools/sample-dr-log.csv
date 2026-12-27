@@ -1,0 +1,7 @@
+System,Planned minutes,Target time to recover (RTO),Target data loss (RPO),Actual start,Actual end,Validated,Last good copy,Verifier,Result,Evidence,Entered at
+Network and name service,20,,,2026-11-14 09:00,2026-11-14 09:30,2026-11-14 09:35,,Service desk,OK,EV-01 screenshot,2026-11-14 09:36
+Directory,15,,,2026-11-14 09:35,2026-11-14 09:46,2026-11-14 09:50,2026-11-14 08:50,Service desk,OK,EV-02 screenshot,2026-11-14 09:51
+Database,40,,15,2026-11-14 09:50,2026-11-14 10:22,2026-11-14 10:30,2026-11-14 08:55,Finance key user,OK,EV-03 query result,2026-11-14 10:31
+Mail,25,240,60,2026-11-14 09:50,2026-11-14 10:09,2026-11-14 10:15,2026-11-14 08:40,Service desk,OK,EV-04 message headers,2026-11-14 10:16
+Document archive,20,240,1440,2026-11-14 10:15,2026-11-14 10:40,,,,,,2026-11-14 10:41
+ERP,40,120,15,2026-11-14 10:30,2026-11-14 11:02,2026-11-14 11:10,2026-11-14 08:55,Finance key user,OK,EV-05 test invoice,2026-11-14 11:11
