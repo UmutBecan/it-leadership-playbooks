@@ -113,8 +113,8 @@ def read_table(path, columns, encoding="utf-8-sig"):
 
 
 def minutes(text, where):
-    """'240', '90 min', '4h' or '0.5d' as minutes; blank is None (unknown), never zero."""
-    if not text:
+    """'240', '90 min', '4h' or '0.5d' as minutes; blank, '-', 'n/a' or 'none' is None (unknown), never zero."""
+    if not text or text.casefold() in ("-", "n/a", "none"):
         return None
     m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(m|min|minutes?|h|hours?|d|days?)?", text.casefold())
     if not m:

@@ -161,6 +161,10 @@ def add_plan(rows, systems, notes):
     for s in systems:
         for d in s["deps"]:
             if d not in plan:
+                hint = suggestion(d, set(plan) - {s["name"]})
+                if hint or "," in d:
+                    raise InputError(f"--systems: '{s['name']}' depends on '{d}', which is not in the list."
+                                     f"{hint or ' Separate names with a semicolon.'} Correct the list with dr_order.py first")
                 notes.append(f"{s['name']} depends on {d}, which is not in the system list; "
                              "waiting times do not include it.")
         if s["name"] not in logged:
