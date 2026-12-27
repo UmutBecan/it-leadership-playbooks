@@ -29,7 +29,7 @@ Telephony is visible to every user and to every caller. The cutover is short, bu
 
 ## Tolerance notes
 
-Reception, security desks and operations rooms have no tolerance for a dead main line. Give them a mobile fallback number for the window and call them first during testing.
+Reception, security desks and anyone who takes urgent calls have no tolerance for a dead main line. Give them a mobile fallback number for the window and call them first during testing.
 
 ## Evidence
 

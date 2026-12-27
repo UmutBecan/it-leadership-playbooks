@@ -1,6 +1,6 @@
 # IT budget model: structure and logic
 
-*This is a method, not a report. All figures below are illustrative and do not come from any organization.*
+*This is a method, not a report. It contains no figures from any organization.*
 
 ## Purpose
 
@@ -10,14 +10,16 @@ I want a budget that leadership can read in two minutes, that I can defend line 
 
 Split every line two ways: by OPEX (running costs) or CAPEX (investments), and by category.
 
-| Category | What it contains | Typical share (illustrative) |
-|---|---|---|
-| Managed services | Provider fees for hosting, security operations, support | 30% |
-| Licences and subscriptions | Productivity suite, security, ERP and database licences, maintenance | 28% |
-| Hardware and refresh | Laptops, network devices, planned replacement | 15% |
-| Projects | Approved initiatives with their own business case | 15% |
-| People and training | Team development, certifications, contractors | 7% |
-| Contingency | Reserve for unplanned work, held centrally | 5% |
+| Category | What it contains |
+|---|---|
+| Managed services | Provider fees for hosting, security operations, support |
+| Licences and subscriptions | Productivity suite, security, ERP and database licences, maintenance |
+| Hardware and refresh | Laptops, network devices, planned replacement |
+| Projects | Approved initiatives with their own business case |
+| People and training | Team development, certifications, contractors |
+| Contingency | Reserve for unplanned work, held centrally |
+
+There is no typical share per category here. The split depends on what you run yourself and what you buy as a service, so compare with your own last two years instead.
 
 ## Logic
 
