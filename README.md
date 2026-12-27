@@ -1,89 +1,104 @@
 # it-leadership-playbooks
 
-> Vendor-neutral operating notes and templates for running enterprise IT: infrastructure, security, service management, budget and governance.
+Tools, checklists and working notes for IT managers: recovery tests, audits, budgets, suppliers and migrations. Turkish: [README.tr.md](README.tr.md).
 
-**Planning a Microsoft 365 weekend migration?** Start here: [Microsoft 365 Weekend Migration Kit](kits/microsoft-365-weekend-migration/README.md) (runbook, tolerance matrix, parity checklist, user announcement, rollback decision). Turkish: [README.tr.md](README.tr.md).
+## Tools you can run on your own data
 
-**In plain words.** These are working notes and fill-in templates from my IT work since 2004, full time since 2010: how to plan a migration, answer an audit, set a budget or run a recovery test. Everything is generic. Copy a page and adapt it to your own environment.
+**Did robocopy copy everything?**<br>
+[File copy check](kits/file-server-migration/README.md) compares the old and the new share after the copy: missing files, different files and permission differences. It also says what it could not check. Windows PowerShell 5.1.
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-narrow-dark.svg">
-  <source media="(max-width: 600px)" srcset="docs/assets/weekend-migration-narrow-light.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/weekend-migration-dark.svg">
-  <img alt="Days before: fill in the business-unit tolerance matrix, compare the old and the new service with the parity checklist, time a rehearsal, run window_plan.py to see whether the data fits the window and when the latest go or no-go time is, tell users twice, and fill in the cutover runbook. In the window: move mail and files in batches and verify them, then one named person decides. Go: switch the MX record and support users. No-go: roll back to the old service." src="docs/assets/weekend-migration-light.svg" width="880">
-</picture>
+**In what order do the servers start, and did the recovery test meet its targets?**<br>
+[Recovery test tools](kits/disaster-recovery-test/README.md) turn a system list into a start-up order, and the log of the test into a report for management. Python 3.10 or later.
 
-## What it is
+**Will the mail and file move fit into the weekend?**<br>
+[Migration window planner](kits/microsoft-365-weekend-migration/README.md#plan-the-window-in-one-command) calculates the batches and the latest go/no-go time from your own rehearsal speed. Python 3.10 or later.
 
-Short, practical documents. Each one states the goal, the method, the measures and how to prove it works. They are written fresh and generalized: no organization, supplier, system or amount is described.
+Nothing else to install. The tools read your data and do not change it.
 
-## Templates
+## Four areas
 
-Downloadable files in [templates/](templates/): an IT budget sheet, a KPI sheet, a change request, a vendor review checklist, a major incident runbook, a post-incident review, a disaster recovery [test plan](templates/disaster-recovery-test-plan.md) and [test report](templates/disaster-recovery-test-report.md), and the migration set (cutover runbook, tolerance matrix, parity checklist, user announcement).
+### Recovery
 
-## Method notes
+- [Running a full recovery test](case-studies/01-disaster-recovery-test.md): method and checklist
+- [Test plan](templates/disaster-recovery-test-plan.md) and [one-page test report](templates/disaster-recovery-test-report.md) to fill in
+- [Planned shutdown and start-up](playbooks/planned-shutdown-and-startup.md)
+- [Major incident runbook](templates/major-incident-runbook.md) and [post-incident review](templates/post-incident-review.md)
+
+### Audit
+
+- [Responding to an IT audit](case-studies/04-responding-to-an-it-audit.md): one tracked plan with owners and dates
+- [Audit readiness](playbooks/audit-readiness.md): which evidence to have ready
+- [File access review by owner](playbooks/file-access-review-by-owner.md)
+- [Internal audit checklist for IT processes](playbooks/it-process-internal-audit-checklist.md)
+
+### Budget and suppliers
+
+- [Reviewing a managed-services bill](case-studies/05-reviewing-a-managed-services-model.md): units, owners and exit cost
+- [IT budget model](playbooks/it-budget-model.md) and [budget sheet](templates/it-budget-template.csv)
+- [Vendor management](playbooks/vendor-management.md) and [contract review checklist](templates/vendor-review-checklist.md)
+
+### Migration and separation
+
+- [Microsoft 365 weekend migration kit](kits/microsoft-365-weekend-migration/README.md) and [what one such weekend taught me](case-studies/09-weekend-mail-and-file-migration.md)
+- [Planning a migration by what each business unit can tolerate](playbooks/project-migration-method.md)
+- [File server and DFS migration](playbooks/file-server-and-dfs-migration.md)
+- [IT separation for a divested business](playbooks/it-separation-for-a-divested-asset.md)
+
+## About these pages
+
+The author is Umut Becan, an IT manager who has worked in IT full time since 2010. Each page is short: the goal, the method and how to check the result. Everything is written fresh and generalized; no organization, supplier or system is described, and example figures are illustrative. How that is checked: [REDACTION.md](REDACTION.md).
+
+Questions or work enquiries: [LinkedIn](https://www.linkedin.com/in/umutbecan).
+
+---
+
+## Everything else
+
+### More method notes
 
 | Note | What it covers |
 |---|---|
-| [Disaster recovery test](case-studies/01-disaster-recovery-test.md) | Planning, running and reporting a full recovery test |
 | [IT scorecard](case-studies/02-it-kpi-scorecard.md) | Building a KPI card on independent evidence |
 | [Network renewal](case-studies/03-office-network-renewal.md) | Making the decision and running the cut-over |
-| [Responding to an IT audit](case-studies/04-responding-to-an-it-audit.md) | Turning an audit report into one tracked plan with owners and dates |
-| [Managed-services cost review](case-studies/05-reviewing-a-managed-services-model.md) | Keeping per-unit service costs visible and negotiable |
 | [Awareness program design](case-studies/06-security-awareness-program-design.md) | Training and phishing simulation that an auditor accepts |
 | [Logging and guest Wi-Fi design](case-studies/07-compliance-logging-and-guest-wifi-design.md) | Designing a firewall edge under a logging law |
 | [Comparing sites](case-studies/08-comparing-sites-to-set-an-infrastructure-baseline.md) | Using your own sites as a benchmark to set a baseline |
-| [Weekend mail and file migration](case-studies/09-weekend-mail-and-file-migration.md) | Moving a group of users between suites over one weekend, and what we learned |
-| [Post-implementation review](case-studies/10-post-implementation-review-after-a-data-read-fix.md) | Checking that a fix changed what it was meant to, with a prediction written first |
 
-## Playbooks
+### More playbooks
 
 | Playbook | What it covers |
 |---|---|
-| [it-budget-model](playbooks/it-budget-model.md) | OPEX and CAPEX structure, drivers, unit costs, negotiation levers |
-| [itsm-and-service-desk](playbooks/itsm-and-service-desk.md) | Incident, request, change, problem and asset processes, service levels |
-| [daily-operations-checklist](playbooks/daily-operations-checklist.md) | A daily routine for a small IT team |
-| [endpoint-operations](playbooks/endpoint-operations.md) | Device lifecycle, device management, travel kits, records |
-| [patch-management](playbooks/patch-management.md) | Rings, target times, exceptions, evidence |
-| [vulnerability-management-and-testing](playbooks/vulnerability-management-and-testing.md) | Scanning, ranking, managing penetration tests |
-| [security-hardening-baseline](playbooks/security-hardening-baseline.md) | Layered baseline controls and rollout |
-| [audit-readiness](playbooks/audit-readiness.md) | Evidence map, answering questions, tracking actions |
-| [it-process-internal-audit-checklist](playbooks/it-process-internal-audit-checklist.md) | Auditing IT processes and documents |
-| [it-kpi-catalog](playbooks/it-kpi-catalog.md) | KPI fields and example indicators |
-| [vendor-management](playbooks/vendor-management.md) | Supplier lifecycle, tiers, register, reviews |
-| [infrastructure-project-workplan](playbooks/infrastructure-project-workplan.md) | Work plan and team roster for a multi-week change |
-| [it-separation-for-a-divested-asset](playbooks/it-separation-for-a-divested-asset.md) | Rebuilding IT as a standalone environment |
-| [multi-site-standardization](playbooks/multi-site-standardization.md) | Bringing several sites onto one standard stack |
-| [planned-shutdown-and-startup](playbooks/planned-shutdown-and-startup.md) | Safe order for switching an environment off and on |
-| [project-migration-method](playbooks/project-migration-method.md) | Planning migrations by business-unit tolerance: tiers, waves, windows, rollback |
-| [file-server-and-dfs-migration](playbooks/file-server-and-dfs-migration.md) | Moving shares behind a namespace with owner-reviewed permissions |
-| [file-access-review-by-owner](playbooks/file-access-review-by-owner.md) | Business owners confirming who has access to their folders |
-| [mail-and-collaboration-migration](playbooks/mail-and-collaboration-migration.md) | Moving mail and files between suites without losing users |
-| [telephony-cutover](playbooks/telephony-cutover.md) | Splitting or replacing a telephone system |
-| [migration-project-catalog](playbooks/migration-project-catalog.md) | Twenty migration project types with tolerance, window and rollback idea |
-| [migration-frameworks-and-perspectives](playbooks/migration-frameworks-and-perspectives.md) | The method against ITIL, COBIT, PMBOK, CISSP and ISO 27001, from four viewpoints |
-| [migration-automation-and-llm-operations](playbooks/migration-automation-and-llm-operations.md) | Removing human traffic with automation; running AI under human gates |
-| [private-ai-and-data-security-for-listed-companies](playbooks/private-ai-and-data-security-for-listed-companies.md) | Closed-environment AI and data classes for listed companies |
-| [references](playbooks/references.md) | Frameworks and standards used as vocabulary |
+| [Service desk and ITSM](playbooks/itsm-and-service-desk.md) | Incident, request, change, problem and asset processes, service levels |
+| [Daily operations checklist](playbooks/daily-operations-checklist.md) | A daily routine for a small IT team |
+| [Endpoint operations](playbooks/endpoint-operations.md) | Device lifecycle, device management, travel kits, records |
+| [Patch management](playbooks/patch-management.md) | Rings, target times, exceptions, evidence |
+| [Vulnerability management](playbooks/vulnerability-management-and-testing.md) | Scanning, ranking, managing penetration tests |
+| [Security hardening baseline](playbooks/security-hardening-baseline.md) | Layered baseline controls and rollout |
+| [KPI catalog](playbooks/it-kpi-catalog.md) | KPI fields and example indicators |
+| [Infrastructure project work plan](playbooks/infrastructure-project-workplan.md) | Work plan and team roster for a multi-week change |
+| [Multi-site standardization](playbooks/multi-site-standardization.md) | Bringing several sites onto one standard stack |
+| [Mail and collaboration migration](playbooks/mail-and-collaboration-migration.md) | Moving mail and files between suites without losing users |
+| [Telephony cutover](playbooks/telephony-cutover.md) | Splitting or replacing a telephone system |
+| [Migration project catalog](playbooks/migration-project-catalog.md) | Twenty migration project types with tolerance, window and rollback idea |
 
-## Academic work
+### More templates
 
-Coursework from an MSc in Computer Engineering, presented as such: [academic](academic/README.md).
+The full list, with the cutover runbook, change request, KPI sheet, tolerance matrix, parity checklist and user announcement: [templates](templates/README.md).
 
-## Related
+### Other
 
-- [enterprise-infrastructure-lab](https://github.com/UmutBecan/enterprise-infrastructure-lab): short reference designs and a restore drill you can run in a minute. Its [backup capacity incident](https://github.com/UmutBecan/enterprise-infrastructure-lab/blob/main/docs/backup-capacity-incident.md) is a worked incident example.
-- [security-operations-toolkit](https://github.com/UmutBecan/security-operations-toolkit): defensive, read-only checks for a domain's external security posture.
-- [Korantix](https://korantix.io): domain and e-mail security monitoring.
+- [Post-implementation review of a database fix](case-studies/10-post-implementation-review-after-a-data-read-fix.md): a prediction written before the measurement, from a small hosted product
+- [Migration automation and AI operations](playbooks/migration-automation-and-llm-operations.md)
+- [Private AI and data security for listed companies](playbooks/private-ai-and-data-security-for-listed-companies.md)
+- [The migration method against ITIL, COBIT, PMBOK, CISSP and ISO 27001](playbooks/migration-frameworks-and-perspectives.md) and [references](playbooks/references.md)
+- [Academic](academic/README.md): university coursework
 
-## About
+### Related
 
-Umut Becan. IT infrastructure, security and service operations. Questions or work enquiries: [LinkedIn](https://www.linkedin.com/in/umutbecan).
-
-## Sanitization
-
-See [REDACTION.md](REDACTION.md).
+- [enterprise-infrastructure-lab](https://github.com/UmutBecan/enterprise-infrastructure-lab): notes from a small virtualization lab, including a [backup that failed on a full disk](https://github.com/UmutBecan/enterprise-infrastructure-lab/blob/main/docs/backup-capacity-incident.md)
+- [security-operations-toolkit](https://github.com/UmutBecan/security-operations-toolkit): read-only checks of a domain's mail, TLS, web and DNS settings
 
 ## License
+
 Documents: [CC BY 4.0](LICENSE). **Attribution is required**, see [ATTRIBUTION.md](ATTRIBUTION.md) for the wording.
-Software (`scripts/`, `tests/`, `kits/microsoft-365-weekend-migration/tools/`, `academic/computer-service-records/`): [MIT](LICENSE-CODE).
+Software (`scripts/`, `tests/`, `kits/*/tools/`, `academic/computer-service-records/`): [MIT](LICENSE-CODE).

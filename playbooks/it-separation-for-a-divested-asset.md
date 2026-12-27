@@ -1,6 +1,6 @@
 # IT separation for a divested asset
 
-*How to rebuild the IT of a business unit or plant as a standalone environment when it is sold, and hand it over turnkey. No company, buyer or system names.*
+*How to rebuild the IT of a business unit as a standalone environment when it is sold, and hand it over turnkey. No company, buyer or system names.*
 
 ## Situation
 
