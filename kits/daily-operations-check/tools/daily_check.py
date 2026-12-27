@@ -32,6 +32,7 @@ RECENT = timedelta(days=3)      # a gap or an alert this young needs action; Fri
 STALE = timedelta(hours=24)     # newest message older than this: the export may be old
 ACT_DAYS = 7                    # an expiry this close belongs under "act today"
 QUOTA_ACT, QUOTA_SOON = 90, 70
+MONTHLY = timedelta(days=70)    # monthly reports are judged over at least this long: it always holds a whole month
 SILENCE = timedelta(days=8)      # no mail at all for longer than this: the export may have a hole
 SMALL = 0.5                     # smaller than half of the usual size
 SMALL_MIN_HISTORY = 4
@@ -93,28 +94,42 @@ class Pattern:
             i = s.find(piece, i + 1)
         return -1
 
+    def _spans(self, s, alt, pos=0):
+        """Places of the pieces of one alternative, or None. A piece before a '*' reaches to the end of its word."""
+        pieces, left, right = alt
+        out = []
+        for n, p in enumerate(pieces):
+            last = n == len(pieces) - 1
+            i = self._find(s, p, pos, left and n == 0, right and last)
+            if i < 0:
+                return None
+            pos = i + len(p)
+            while not (right and last) and p[-1].isalnum() and pos < len(s) and s[pos].isalnum():
+                pos += 1
+            out.append((i, pos))
+            pos = i + len(p)
+        return out
+
     def matches(self, folded):
-        if self.any or not self.text:
-            return True
-        for pieces, left, right in self.alts:
-            pos = 0
-            for n, p in enumerate(pieces):
-                i = self._find(folded, p, pos, left and n == 0, right and n == len(pieces) - 1)
-                if i < 0:
-                    break
-                pos = i + len(p)
-            else:
-                return True
-        return False
+        return self.any or not self.text or any(self._spans(folded, a) for a in self.alts)
 
     def blank(self, folded):
-        """Remove the matched phrases (used by 'ignore' rows, which take no '*')."""
-        for pieces, left, right in self.alts:
-            i = self._find(folded, pieces[0], 0, left, right)
-            while i >= 0:
-                folded = folded[:i] + " " + folded[i + len(pieces[0]):]
-                i = self._find(folded, pieces[0], i, left, right)
-        return folded
+        """Remove the matched phrases. An alternative that matches only in part removes nothing."""
+        for alt in self.alts:
+            spans = self._spans(folded, alt)
+            while spans:
+                end = len(folded)
+                for i, j in reversed(spans):
+                    folded, end = folded[:i] + " " + folded[min(j, end):], i
+                spans = self._spans(folded, alt, spans[0][0])
+        return " ".join(folded.split())
+
+    @classmethod
+    def union(cls, patterns):
+        """All alternatives in one, longest first, so 'not completed' goes before 'completed'."""
+        p = cls("")
+        p.alts = sorted((a for x in patterns for a in x.alts), key=lambda a: -sum(map(len, a[0])))
+        return p
 
 
 # ---------- dates ----------
@@ -134,7 +149,13 @@ RE_MOND = re.compile(r"\b" + _MON + r"[ .]{1,3}([0-9]{1,2})(?:st|nd|rd|th)?(?![0
 RE_REL = re.compile(r"\b(?:(in|within)(?: the next)? ([0-9]{1,4}) (day|hour)s?\b"
                     r"|([0-9]{1,4}) (day|hour)s? (?:left|remaining)\b"
                     r"|([0-9]{1,4}) (gun|saat) (icinde|sonra|kaldi)\b)")
-RE_NEAR = re.compile(r"\b(today|tomorrow|bugun|yarin)\b")
+# "Today" counts only next to the expiry verb: "licence expiring: renew today" states no date.
+RE_NEAR = re.compile(r"\bexpir\w*:? (?:on |by )?(today|tomorrow)\b|\b(bugun|yarin) (?:dol|sona er|bit)\w*")
+# Wording that denies the expiry: a negation or zero before the verb in the same clause, or a zero after a colon.
+RE_NOT_EXPIRING = re.compile(
+    r"(?<![\w.,-])(?:not|no(?![ .:#]*[0-9])|never|none|cannot|\w+n['\u2019]t|0)(?![\w-]|[.,:][0-9])(?! (?:been |yet )*renewed)[^.;,:]{0,60}\bexpir"
+    r"|\bexpir[^.;,:]{0,40}(?:[:=] ?(?:0|none|no|yok)\b|\?)|\b(?:dol|er|bit)m[ae]\w+|\b(?:degil|yok)\b")
+RE_EXPIRY_DATE = re.compile(r"\bexpir\w*(?: date| on| at| by| is| as of|[ :=])* #|# (?:tarihinde|itibar)")
 RE_TIME = re.compile(r"(?<![0-9])[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]+)?(?![0-9])")
 
 
@@ -187,8 +208,10 @@ def find_dates(text, order):
     return found, problems, text
 
 
-def stated_expiry(text, sent_local, order):
+def stated_expiry(text, sent_local, order, forwarded=False):
     """(date, note, problem) for one piece of folded text. All None: no date in it."""
+    if RE_NOT_EXPIRING.search(text):
+        return None, "", "negated or zero, so not read as an expiry"
     dates, problems, rest = find_dates(text, order)
     rel = set()
     note = ""
@@ -200,11 +223,17 @@ def stated_expiry(text, sent_local, order):
             note = "at the latest"
     if not dates and not problems:
         for m in RE_NEAR.finditer(rest):
-            rel.add(sent_local.date() + (DAY if m[1] in ("tomorrow", "yarin") else timedelta(0)))
+            rel.add(sent_local.date() + (DAY if (m[1] or m[2]) in ("tomorrow", "yarin") else timedelta(0)))
+    if forwarded and rel:
+        if not dates and not problems:
+            return None, "", "forwarded or a reply: the days count from an earlier, unknown date"
+        rel.clear()
     if problems:
         return None, "", problems[0]
     if len(dates) == 1:
         d = next(iter(dates))
+        if d <= sent_local.date() and not RE_EXPIRY_DATE.search(rest):
+            return None, "", "the date may be the date of the message"
         if all(abs(r - d) <= DAY for r in rel):
             return d, "", None
         return None, "", "date and number of days do not agree"
@@ -216,29 +245,65 @@ def stated_expiry(text, sent_local, order):
 
 
 RE_PCT = re.compile(r"(?<![0-9.,])(?:%\s?([0-9]{1,3}(?:[.,][0-9]{1,2})?)|"
-                    r"([0-9]{1,3}(?:[.,][0-9]{1,2})?)\s?(?:%|percent\b|per cent\b)|yuzde ([0-9]{1,3})\b)"
-                    r"(\s(?:free|left|remaining|available|bos|kaldi))?")
+                    r"([0-9]{1,3}(?:[.,][0-9]{1,2})?)\s?(?:%|percent\b|per cent\b)|yuzde ([0-9]{1,3})\b)(?:['\u2019][a-z]{1,4}\b)?")
+RE_FREE = re.compile(r"(?<![\w-])(?:free|left|remaining|available|low|bos|kalan|kaldi|dusuk)(?![\w-])")
+RE_USED = re.compile(r"(?<![\w-])(?:used|usage|full|quota|dolu|doldu|doluluk|kullan\w*|kota\w*)(?![\w-])")
 RE_FULL = re.compile(r"\b(?:quota exceeded|exceeded (?:the |your |its )?(?:storage )?quota|over quota|quota (?:is )?(?:full|reached)|"
                      r"(?:is|are) full|kota(?:si|niz)? (?:asildi|doldu))\b")
 
 
 def stated_percent(text):
-    """(percent used, problem). Both None: nothing stated."""
-    seen = set()
+    """(percent used, problem). Both None: nothing stated.
+
+    The word right after the number decides between used and free, then the only such word in the text.
+    A low value without any such word is refused: "disk space 5%" is more likely free than used.
+    """
+    seen, open_values = set(), set()
+    free, used = RE_FREE.search(text), RE_USED.search(text)
     for m in RE_PCT.finditer(text):
         v = float((m[1] or m[2] or m[3]).replace(",", "."))
-        seen.add(100 - v if m[4] else v)
+        after = m.end() + (text[m.end():m.end() + 1] == " ")
+        if RE_FREE.match(text, after):
+            seen.add(100 - v)
+        elif RE_USED.match(text, after):
+            seen.add(v)
+        else:
+            open_values.add(v)
+    if not seen and len(open_values) == 1:
+        v = open_values.pop()
+        v = 100 - v if free and not used else v
+        if (free and used) or (not used and v < QUOTA_SOON):
+            return None, "used or free is not stated clearly"
+        seen.add(v)
+    seen |= open_values
     if len(seen) == 1:
         v = seen.pop()
         return (v, None) if v >= 0 else (None, "percentage out of range")
     if len(seen) > 1:
         return None, "more than one percentage"
-    return (100.0, None) if RE_FULL.search(text) else (None, None)
+    if not RE_FULL.search(text):
+        return None, None
+    return (None, "negated wording") if RE_DOUBT.search(text) else (100.0, None)
+
+
+# Words that take a good message back: negation, condition, future, part. Not a complete list, and it need not be:
+# a recovery closes an item only when nothing but the item is left of it (Rules.item). This list only decides
+# whether a doubtful message is shown as a problem of its own.
+RE_DOUBT = re.compile(
+    r"(?<![\w-])(?:not|no(?![ .:#]*[0-9])|never|none|cannot|\w+n['\u2019]t|unable|unless|if|but|except|only|partial(?:ly)?|pending|false|will|"
+    r"must|should|needs?|please|to be|([0-9]+) (?:out )?of (?!\1(?![0-9]))[0-9]+|0 (?:\w+ )?(?=succe|passed|complet|fixed|basari)|"
+    r"degil|yok|kismen|ancak|\w+m[ae](?:di|mis|z|yecek|yacak)\w*)(?![\w-])|\?")
 
 
 # ---------- subject keys ----------
 
 RE_PREFIX = re.compile(r"^(?:(?:re|fw|fwd|ynt|ilt) ?: ?){1,5}")
+RE_TAGS = r"^(?:\[[^\]]{1,40}\] ?){0,3}"
+RE_FORWARD = re.compile(RE_TAGS + r"(?:re|fw|fwd|ynt|ilt|aw|wg) ?:")
+RE_NOT_A_REPORT = re.compile(RE_TAGS + r"(?:(?:re|fw|fwd|ynt|ilt|aw|wg|read|okundu|recall|undeliverable|teslim edilemedi) ?:|"
+                             r"(?:automatic reply|auto(?:matic)?[- ]?(?:reply|response)|out of office|otomatik (?:yanit|cevap)|ofis disinda)\b)")
+RE_RUN = re.compile(r"\b(?:run|build|pipeline|workflow)\b")     # here '#12' is a run number, elsewhere it may be a name
+RE_END_ID = re.compile(r"\((?=[a-f]*[0-9])[0-9a-f]{7,40}\)$")
 RE_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 RE_HEX = re.compile(r"\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,64}\b")
 RE_LONGNUM = re.compile(r"[0-9]{5,}")
@@ -250,24 +315,38 @@ RE_WORDS = re.compile(r"[^\W_]+(?:[-.][^\W_]+)*|#")
 def subject_key(folded, strict=False):
     """Folded subject without ids, dates and numbers.
 
-    Names such as srv-01 and IP addresses stay, so two machines are two problems. The strict form
-    also keeps short bare numbers ('server 2'); it decides whether a recovery is about the same item.
+    Names such as srv-01 and IP addresses stay, so two machines are two problems. The strict form decides
+    whether a recovery is about the same item: it keeps every number that may be a name ('VM 1001'), and drops
+    only dates, times, percentages, run numbers and an id in brackets at the end.
     """
     s = RE_PREFIX.sub("", folded)
+    run = RE_RUN.search(s)
+    if strict:
+        s = RE_END_ID.sub("#", s)
     s = find_dates(s, None)[2]
     s = RE_TIME.sub(" # ", s)
-    s = RE_HEX.sub("#", RE_UUID.sub("#", s))
+    if not strict:
+        s = RE_HEX.sub("#", RE_UUID.sub("#", s))
 
     def number(m):
         t = m[0]
         if t.count(".") == 3 and "," not in t:
             return t
-        if strict and t[0] != "#" and t[-1] != "%" and len(t) <= 3:
-            return t
+        if strict and t[-1] != "%" and (t[0] != "#" or not run):
+            return t.strip("# ")
         return "#"
 
-    s = RE_LONGNUM.sub("#", RE_NUMBER.sub(number, s))
-    return " ".join(RE_WORDS.findall(s))
+    s = RE_NUMBER.sub(number, s)
+    return " ".join(RE_WORDS.findall(s if strict else RE_LONGNUM.sub("#", s)))
+
+
+RE_NAME = re.compile(r"(?<![\w@.-])[^\W\d_][\w-]*(?:[.@][\w-]+)*")
+
+
+def names(folded):
+    """Host names, domains and addresses in a mail body: words with a digit, an inner dot or an '@'."""
+    s = RE_HEX.sub(" ", RE_UUID.sub(" ", find_dates(folded, None)[2]))
+    return frozenset(w for w in RE_NAME.findall(s) if re.search(r"[0-9.@]", w))
 
 
 # ---------- messages ----------
@@ -700,7 +779,7 @@ def read_expected(path, encoding):
 def judge(e, arrivals, begin, as_of, zone):
     """Compare one expected report with its arrivals (messages sorted by time)."""
     times = [m.when for m in arrivals]
-    slots = e.slots(begin - timedelta(days=70), as_of + timedelta(days=35), zone)
+    slots = e.slots(begin - MONTHLY, as_of + timedelta(days=35), zone)
     got = [[] for _ in slots]
     spare = []
     starts = [s[1] for s in slots]
@@ -748,7 +827,7 @@ def judge(e, arrivals, begin, as_of, zone):
             late_n += 1
     last = arrivals[-1] if arrivals else None
     r = {"e": e, "last": last, "judged": judged, "missed": missed, "late": late_n, "count": len(times),
-         "small": None, "small_count": 0, "size_unknown": False}
+         "small": None, "small_at": None, "small_count": 0, "size_unknown": False}
     if last_judged_missed and not (last and last.when > missed[-1][1]):
         if not last:
             r["status"] = "NEVER SEEN"
@@ -773,7 +852,8 @@ def judge(e, arrivals, begin, as_of, zone):
             sizes.append(m.size)
         if why and m.when >= begin:
             r["small_count"] += 1
-        r["small"] = why if m is last else None
+        if why and (m is last or as_of - m.when <= RECENT):
+            r["small"], r["small_at"] = why, m.when
     if last and ((e.min_kb is not None and last.size is None) or (e.min_att_kb is not None and last.att is None)):
         r["size_unknown"] = True
     return r
@@ -793,7 +873,7 @@ class Rules:
             raise InputError(f"{path}: columns class and pattern are needed")
         self.rows, self.ignore = [], []
         self.has_recovery = set()
-        words = defaultdict(set)
+        phrases = defaultdict(list)
         for n, r in enumerate(rows, 2):
             row = dict(zip(names, r))
             cls = fold(row.get("class", "")).strip()
@@ -815,39 +895,57 @@ class Rules:
                 self.has_recovery.update(groups)
             if cls == "alert" and len(groups) > 1:
                 raise InputError(f"{path}, row {n}: an alert row takes one group")
-            self.rows.append((cls, groups, snd, pat))
+            key = fold(row.get("key_until", ""))
+            if key and cls != "alert":
+                raise InputError(f"{path}, row {n}: key_until is only for alert rows")
+            self.rows.append((cls, tuple(groups), snd, pat, key))
             for g in groups:
-                for pieces, _, right in pat.alts:
-                    toks = " ".join(pieces).split()
-                    for k, t in enumerate(toks):
-                        t = t.strip(":%")
-                        if t:
-                            words[g].add((t, not right and k == len(toks) - 1))
-        self.exact = {g: {t for t, pre in w if not pre} for g, w in words.items()}
-        self.prefix = {g: tuple(t for t, pre in w if pre) for g, w in words.items()}
+                if cls == "alert":      # "[*] run failed:" frames the item, only plain phrases tell the state
+                    pat = Pattern.union([pat])
+                    pat.alts = [a for a in pat.alts if len(a[0]) == 1]
+                if cls != "quota":      # 'disk' and 'mailbox' name the item
+                    phrases[g].append(pat)
+        zero = [p for snd, p in self.ignore if not snd.text]
+        self.phrases = {g: Pattern.union(p + zero) for g, p in phrases.items()}
+        self.problems = Pattern.union(p for cls, _, _, p, _ in self.rows if cls == "alert")
         self.item = lru_cache(maxsize=200_000)(self._item)
         self.classify = lru_cache(maxsize=200_000)(self._classify)
 
     def _classify(self, sender_folded, subject_folded):
+        """(class, groups, key_until, unsure). A recovery with a doubtful word is a problem, not a recovery;
+        a recovery that also names a problem ('Resolved: disk full') is unsure until it closes something."""
         s = subject_folded
         for snd, pat in self.ignore:
             if snd.matches(sender_folded):
                 s = pat.blank(s)
-        for cls, groups, snd, pat in self.rows:
-            if snd.matches(sender_folded) and pat.matches(s):
-                return cls, tuple(groups)
-        return None, ()
+        hits = [r for r in self.rows if r[2].matches(sender_folded) and r[3].matches(s)]
+        if not hits:
+            return None, (), "", False
+        doubt = hits[0][0] == "recovery" and RE_DOUBT.search(self.problems.blank(s))
+        for cls, groups, _, _, key in hits:
+            if not (doubt and cls == "recovery"):
+                return cls, groups, key, cls == "recovery" and any(h[0] in ("alert", "expiry", "quota") for h in hits)
+        group = hits[0][1][0]
+        return "expiry" if group == "expiry" else "alert", (group,), "", True
 
     def _item(self, subject_folded, group, drop=frozenset()):
-        """What the message is about: strict key without the words that only tell the state."""
-        exact, prefix = self.exact.get(group, ()), self.prefix.get(group, ())
-        return " ".join(w for w in subject_key(subject_folded, True).split()
-                        if w != "#" and w not in exact and w not in drop and not (prefix and w.startswith(prefix)))
+        """What the message is about: the strict key without the phrases that only tell the state.
+
+        Whole phrases go, never single words of them, so the 'not' of 'not successful' stays and the
+        text differs from the item it seems to be about.
+        """
+        s = RE_PREFIX.sub("", subject_folded)
+        if group in self.phrases:
+            s = self.phrases[group].blank(s)
+        return " ".join(w for w in subject_key(s, True).split() if w != "#" and w not in AUXILIARY and w not in drop)
 
 
-FILLER = frozenset("in on at is are has have been will be to of the your within next day days hour hours left remaining today tomorrow by "
-                   "full warning critical alert notice reminder used usage free available percent reached exceeded over "
-                   "gun saat icinde sonra kaldi bugun yarin tarihinde uyari kritik hatirlatma yuzde kullanildi dolu asildi doldu".split())
+AUXILIARY = frozenset("is are has have been was were".split())
+STATE = frozenset("in on at of the your full warning critical alert notice reminder used usage free available percent reached exceeded over "
+                  "tarihinde uyari kritik hatirlatma yuzde kullanildi dolu asildi doldu".split())
+# Only a notice may lose these: "renewed in 5 days" is a plan, not a renewal.
+FILLER = STATE | frozenset("will be to within next day days hour hours left remaining today tomorrow by "
+                           "gun saat icinde sonra kaldi bugun yarin".split())
 
 
 # ---------- analysis ----------
@@ -920,7 +1018,10 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
         unproven.append(f"{bad} messages could not be read")
     if used and as_of - used[-1].when > STALE:
         unproven.append(f"the newest message is {(as_of - used[-1].when).total_seconds() / 3600:.0f} hours older than the check time; the export may be old")
-    marks = [begin] + [m.when for m in used if m.when > begin]
+    def start(e):
+        return max(min(begin, as_of - MONTHLY - e.grace), used[0].when) if used and e.schedule == "monthly" else begin
+    first = min([begin] + [start(e) for e in expected or []])
+    marks = [first] + [m.when for m in used if m.when > first]
     hole = max(((b - a, a, b) for a, b in zip(marks, marks[1:])), default=None)
     if hole and hole[0] > SILENCE:
         unproven.append(f"no message at all from {local_time(hole[1], zone)} to {local_time(hole[2], zone)}; the export may not cover it")
@@ -930,13 +1031,20 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
     # 1. Expected reports
     arrivals = defaultdict(list)
     matched = set()
+    replies = 0
     for n, m in enumerate(used):
         sf = fold(m.sender_text)
+        reply = RE_NOT_A_REPORT.match(m.folded)
         for i, e in enumerate(expected or []):
             if e.sender.matches(sf) and e.subject.matches(m.folded):
+                if reply and not RE_NOT_A_REPORT.match(fold(e.subject.text)):
+                    replies += m.when >= begin
+                    continue
                 arrivals[i].append(m)
                 matched.add(n)
-    reports = [judge(e, arrivals[i], begin, as_of, zone) for i, e in enumerate(expected or [])]
+    reports = [judge(e, arrivals[i], start(e), as_of, zone) for i, e in enumerate(expected or [])]
+    if replies:
+        notes.append(f"Replies, forwards and automatic answers, not counted as arrivals: {replies}.")
     if expected is None:
         unproven.append("no --expected list was given, so missing reports were not checked")
     for r in reports:
@@ -948,12 +1056,15 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
     # 2 and 3. Classification
     alerts, recov = {}, defaultdict(list)
     expiries, quotas = {}, defaultdict(list)
-    loose, classes, unclear = {}, Counter(), {}
+    loose, classes, unclear, unsure = {}, Counter(), {}, []
     alert_total = 0
     for n, m in enumerate(used):
-        cls, groups = rules.classify(fold(m.sender_text), m.folded)
+        cls, groups, key_until, doubt = rules.classify(fold(m.sender_text), m.folded)
         inside = m.when >= begin
+        forwarded = bool(RE_FORWARD.match(m.folded))
         if cls is None:
+            if n in matched and inside and RE_DOUBT.search(m.folded):
+                unclear[(m.sender, m.folded)] = (m, "an expected report with negated wording")
             if n not in matched and inside:
                 classes["unclassified"] += 1
                 g = loose.setdefault((m.sender, subject_key(m.folded)), {"count": 0, "first": m, "last": m})
@@ -962,47 +1073,58 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
         if inside:
             classes[cls] += 1
         if cls == "recovery":
-            for g in groups:
-                item = rules.item(m.folded, g, FILLER if g in ("expiry", "quota") else frozenset())
+            ids = []
+            for g in groups if not forwarded else ():       # when the original was sent is not known
+                item = rules.item(m.folded, g, STATE if g in ("expiry", "quota") else frozenset())
                 if item:
-                    recov[(m.sender, g, item)].append(m.when)
+                    ids.append((m.sender, g, item))
+                    recov[ids[-1]].append(m.when)
+            if doubt and inside:
+                unsure.append((m, ids))
         elif cls == "alert" and inside:
             alert_total += 1
             g = groups[0] if groups else ""
-            a = alerts.setdefault((m.sender, g, subject_key(m.folded)), {"count": 0, "first": m, "items": {}, "group": g})
+            head = m.subject.rpartition(key_until)[0] if key_until else ""
+            a = alerts.setdefault((m.sender, g, bool(head), head or subject_key(m.folded)),
+                                  {"count": 0, "first": m, "items": {}, "group": g, "cut": bool(head)})
             a["count"], a["last"] = a["count"] + 1, m
-            a["items"][rules.item(m.folded, g)] = m.when
+            a["items"][rules.item(RE_DOUBT.sub(" ", rules.problems.blank(m.folded)) if doubt else m.folded, g)] = m.when
         elif cls == "expiry":
             local = m.when.astimezone(zone)
-            d, note, why = stated_expiry(m.folded, local, date_order)
+            d, note, why = stated_expiry(m.folded, local, date_order, forwarded)
             if d is None and why is None and m.text:
                 for sentence in re.split(r"[.!?] |\s{2,}", fold(m.text)):
                     if rules.classify(fold(m.sender_text), sentence)[0] == "expiry":
-                        d, note, why = stated_expiry(sentence, local, date_order)
+                        d, note, why = stated_expiry(sentence, local, date_order, forwarded)
                         if d or why:
                             break
             if d is None and why is None and re.search(r"\bexpired\b|\bdoldu\b|\bsona erdi\b", m.folded):
                 d, note = local.date(), "reported as expired"
             stripped = RE_REL.sub(" ", find_dates(m.folded, date_order)[2])
-            key = (m.sender, rules.item(stripped, groups[0], FILLER))
+            item = (m.sender, groups[0], rules.item(stripped, groups[0], FILLER))
             if d is None:
+                why = why or ("negated wording" if doubt else None)
                 if inside and (why or n not in matched):    # an expected report may just carry the word
-                    unclear[key] = (m, why or "no date in the text")
+                    unclear[(m.sender, m.folded)] = (m, why or "no date in the text")
             elif inside or d >= as_of.astimezone(zone).date():
-                expiries[key] = {"m": m, "date": d, "note": note, "group": groups[0]}
+                # Another date is another item or a renewal nobody confirmed: both stay. One day off is rounding.
+                same = ["expired"] if note == "reported as expired" else [d, d - DAY, d + DAY]
+                for x in same:
+                    expiries.pop((item, x), None)
+                expiries[(item, same[0])] = {"m": m, "date": d, "note": note}
         elif cls == "quota" and inside:
             v, why = stated_percent(m.folded)
             if v is None and why is None and m.text:
                 v, why = stated_percent(fold(m.text)[:400])
-            key = (m.sender, groups[0], rules.item(RE_PCT.sub(" ", m.folded), groups[0], FILLER))
+            key = ((m.sender, groups[0], rules.item(RE_PCT.sub(" ", m.folded), groups[0], FILLER)), names(fold(m.text or "")[:400]))
             if v is None:
                 if why or n not in matched:
-                    unclear[key] = (m, why or "no percentage in the text")
+                    unclear[(m.sender, m.folded)] = (m, why or "no percentage in the text")
             else:
                 quotas[key].append((m.when, v, m))
 
     problems = []
-    for (sender, g, _), a in alerts.items():
+    for (sender, g, *_), a in alerts.items():
         closed = {}
         for item, last in a["items"].items():
             times = recov.get((sender, g, item), []) if item else []
@@ -1017,14 +1139,24 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
             state, text = "open", f"recovery message for {len(closed)} of {len(a['items'])} items only"
         else:
             state, text = "open", "no recovery message seen"
+        if state != "closed" and len(a["items"]) > 1 and not a["cut"]:      # one line, several items: name them
+            words = [set(i.split()) for i in a["items"]]
+            left = sorted(set().union(*(i.split() for i in a["items"] if i not in closed)) - set.intersection(*words))
+            if left:
+                text += "; open for: " + ", ".join(left[:4]) + (f" and {len(left) - 4} more" if len(left) > 4 else "")
         a.update(sender=sender, state=state, text=text, recent=as_of - a["last"].when <= RECENT)
         problems.append(a)
     problems.sort(key=lambda a: (-a["count"], a["last"].subject))
 
+    def renewed(item, when, many):
+        """Recovery times after 'when'. With several open entries for one item text, it is not known which one ended."""
+        return [] if many[item] > 1 else [t for t in recov.get(item, []) if t > when]
     today = as_of.astimezone(zone).date()
     running = []
-    for (sender, item), x in expiries.items():
-        done = [t for t in recov.get((sender, x["group"], item), []) if t > x["m"].when]
+    many = Counter(item for item, k in expiries if k != "expired")
+    for (item, _), x in expiries.items():
+        sender = item[0]
+        done = renewed(item, x["m"].when, many)
         left = (x["date"] - today).days
         level = "closed" if done else "act" if left <= ACT_DAYS else "soon" if left <= soon_days else "later"
         if level == "closed":
@@ -1037,9 +1169,11 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
             detail = f"runs out {x['date']}, {left} days left" + (f" ({x['note']})" if x["note"] else "")
         running.append({"kind": "expiry", "sender": sender, "m": x["m"], "first": x["m"], "level": level, "order": left,
                         "detail": detail, "due": str(x["date"]), "count": 1})
-    for (sender, g, item), pts in quotas.items():
+    many = Counter(item for item, _ in quotas)
+    for (item, _), pts in quotas.items():
+        sender = item[0]
         when, v, m = pts[-1]
-        done = [t for t in recov.get((sender, g, item), []) if t > when]
+        done = renewed(item, when, many)
         level = "closed" if done else "act" if v >= QUOTA_ACT else "soon" if v >= QUOTA_SOON else "later"
         detail, due = f"{v:g} percent used", ""
         if done:
@@ -1056,12 +1190,17 @@ def analyse(messages, expected, rules, as_of, days, soon_days, zone, tz_given, d
         running.append({"kind": "quota", "sender": sender, "m": m, "first": pts[0][2], "level": level, "order": 100 - v,
                         "detail": detail, "due": due, "count": len(pts)})
     running.sort(key=lambda x: (x["order"], x["m"].subject))
+    # A recovery that also names a problem and closed nothing may be bad news.
+    ended = {(sender, g, i) for (sender, g, *_), a in alerts.items() for i in a["items"]} | {i for i, _ in [*expiries, *quotas]}
+    for m, ids in unsure:
+        if not ended & set(ids):
+            unclear[(m.sender, m.folded)] = (m, "names a problem and a recovery, and closes nothing seen here")
     unclear = list(unclear.values())
     if unclear:
-        unproven.append(f"{len(unclear)} expiry or quota notices without a clear value")
+        unproven.append(f"notices without a clear value or wording: {len(unclear)}")
     quiet = [a for a in problems if a["state"] != "closed" and not a["recent"]]
     if quiet:
-        unproven.append(f"{len(quiet)} alert groups quiet for 3 days, but no recovery message")
+        unproven.append(f"alert groups quiet for 3 days, but no recovery message: {len(quiet)}")
 
     def gap_recent(r):
         return any(as_of - dl <= RECENT for _, dl in r["missed"])
@@ -1107,9 +1246,11 @@ def who(sender):
 def report_lines(r, zone):
     e = r["e"]
     parts = [f"last arrival {local_time(r['last'].when, zone) if r['last'] else 'none'}"]
+    if r["judged"]:
+        parts.append(f"arrived {r['judged'] - len(r['missed'])} of {r['judged']}")
     if r["missed"]:
         days = [str(d) for d, _ in r["missed"]]
-        parts.append(f"missed {len(days)} of {r['judged']}: " + (", ".join(days) if len(days) <= 4
+        parts.append(f"missed {len(days)}: " + (", ".join(days) if len(days) <= 4
                      else ", ".join(days[:2]) + " ... " + days[-1]))
     elif r["status"] == "NOT PROVEN":
         parts.append(f"input period too short for a {e.schedule} schedule")
@@ -1120,7 +1261,7 @@ def report_lines(r, zone):
 
 
 def sections(R):
-    """The four blocks in reading order: title, [(status, item, detail)], note if empty."""
+    """The blocks in reading order: title, [(status, item, detail)], note if empty."""
     z = R["zone"]
     missing = []
     rank = {"NEVER SEEN": 0, "STOPPED": 1, "MISSED": 2, "NOT PROVEN": 3, "GAP": 4}
@@ -1130,14 +1271,14 @@ def sections(R):
     if not R["expected_given"]:
         none = "not checked: no --expected list"
     else:
-        none = f"nothing missing, {len(ok)} of {len(R['reports'])} expected reports arrived"
+        none = f"nothing missing, {len(ok)} of {len(R['reports'])} report series complete"
     act = []
     for x in R["running"]:
         if x["level"] == "act":
             act.append(("EXPIRY" if x["kind"] == "expiry" else "QUOTA", x["m"].subject, x["detail"]))
     for r in R["reports"]:
         if r["small"]:
-            act.append(("SMALL", r["e"].name, f"latest arrival {r['small']}; owner {r['e'].owner or 'NOT SET'}"))
+            act.append(("SMALL", r["e"].name, f"arrival {local_time(r['small_at'], z)}: {r['small']}; owner {r['e'].owner or 'NOT SET'}"))
 
     def alert(a):
         first, last = local_time(a["first"].when, z), local_time(a["last"].when, z)
@@ -1147,10 +1288,12 @@ def sections(R):
     soon = [("EXPIRY" if x["kind"] == "expiry" else "QUOTA", x["m"].subject, x["detail"])
             for x in R["running"] if x["level"] == "soon"]
     soon += [("UNCLEAR", m.subject, f"{why}; mailed {local_time(m.when, z)}") for m, why in R["unclear"]]
-    noise = [alert(a) for a in R["problems"] if a["state"] == "closed" or not a["recent"]]
+    quiet = [alert(a) for a in R["problems"] if a["state"] != "closed" and not a["recent"]]
+    noise = [alert(a) for a in R["problems"] if a["state"] == "closed"]
     return [("MISSING", missing, none), ("ACT TODAY", act, "nothing"),
             (f"RUNS OUT SOON ({R['soon_days']} days)", soon, "nothing stated in the messages"),
-            ("REPEATED NOISE (recovery mailed, or quiet for 3 days)", noise, "nothing")]
+            ("STILL OPEN, QUIET (no message for 3 days, no recovery seen)", quiet, "nothing"),
+            ("REPEATED NOISE (recovery mailed)", noise, "nothing")]
 
 
 CODES = {0: "NOTHING NEEDS ATTENTION", 1: "ACTION NEEDED", 2: "NOT PROVEN"}
@@ -1159,7 +1302,12 @@ CODES = {0: "NOTHING NEEDS ATTENTION", 1: "ACTION NEEDED", 2: "NOT PROVEN"}
 def counts_line(R):
     sk = sum(R["skipped"].values())
     why = "" if not sk else " (" + ", ".join(f"{n} {w}" for w, n in sorted(R["skipped"].items())) + ")"
-    return f"Messages: {R['read']} read, {R['used']} used, {sk} skipped{why}, {R['classes']['unclassified']} unclassified"
+    return f"Messages: {R['read']} read, {R['used']} used, {sk} skipped{why}, {R['classes']['unclassified']} unclassified (not judged)"
+
+
+def arrived_line(R):
+    due, lost = sum(r["judged"] for r in R["reports"]), sum(len(r["missed"]) for r in R["reports"])
+    return f"Expected reports: {due - lost} of {due} arrived, {lost} missed"
 
 
 def period_line(R):
@@ -1174,8 +1322,10 @@ def shorten(s, n):
 
 def as_text(R, limit=6):
     out = [f"DAILY CHECK: {CODES[R['code']]}", period_line(R), counts_line(R)]
+    if R["reports"]:
+        out.append(arrived_line(R))
     if R["alert_total"]:
-        out.append(f"Alerts: {R['alert_total']} messages are {len(R['problems'])} problems")
+        out.append(f"Alerts: {R['alert_total']} messages in {len(R['problems'])} groups")
     for title, rows, none in sections(R):
         out += ["", title]
         if not rows:
@@ -1197,7 +1347,8 @@ def md(s):
 
 
 def as_markdown(R):
-    out = [f"# Daily check: {CODES[R['code']].lower()}", "", md(period_line(R)) + "  ", md(counts_line(R)), "",
+    out = [f"# Daily check: {CODES[R['code']].lower()}", "", md(period_line(R)) + "  ", md(counts_line(R)) + "  ",
+           md(arrived_line(R)) if R["reports"] else "", "",
            "Internal: holds message subjects.", ""]
     for title, rows, none in sections(R):
         out += [f"## {title.capitalize()}", ""]
@@ -1239,7 +1390,7 @@ def write_csv(R, path):
             put("expected", r["status"], r["e"].name, r["e"].owner, r["last"].sender if r["last"] else "", r["count"], "", last,
                 " ".join(str(d) for d, _ in r["missed"]), detail)
             if r["small"]:
-                put("expected", "SMALL", r["e"].name, r["e"].owner, r["last"].sender, 1, last, last, "", r["small"])
+                put("expected", "SMALL", r["e"].name, r["e"].owner, r["last"].sender, 1, "", local_time(r["small_at"], z), "", r["small"])
         for a in R["problems"]:
             put("alert", a["state"], a["last"].subject, "", a["sender"], a["count"], local_time(a["first"].when, z),
                 local_time(a["last"].when, z), "", a["text"])

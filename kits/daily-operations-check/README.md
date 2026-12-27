@@ -25,16 +25,17 @@ Output of that command. The sample is invented: names, systems and dates are mad
 ```
 DAILY CHECK: ACTION NEEDED
 Period 2026-02-03 08:00 to 2026-03-10 08:00 (Europe/Istanbul), newest message 2026-03-10 06:51
-Messages: 119 read, 119 used, 0 skipped, 5 unclassified
-Alerts: 42 messages are 4 problems
+Messages: 119 read, 119 used, 0 skipped, 5 unclassified (not judged)
+Expected reports: 62 of 67 arrived, 5 missed
+Alerts: 42 messages in 4 groups
 
 MISSING
   NEVER SEEN UPS self-test (monthly)
-             last arrival none; missed 1 of 1: 2026-03-01; owner Facilities contact
+             last arrival none; arrived 0 of 1; missed 1: 2026-03-01; owner Facilities contact
   STOPPED    Firewall configuration backup (weekly)
-             last arrival 2026-02-16 03:04; missed 3 of 5: 2026-02-23, 2026-03-02, 2026-03-09; owner Network engineer
+             last arrival 2026-02-16 03:04; arrived 2 of 5; missed 3: 2026-02-23, 2026-03-02, 2026-03-09; owner Network engineer
   GAP        Offsite copy (weekdays)
-             last arrival 2026-03-10 06:51; missed 1 of 25: 2026-02-26; owner Infrastructure lead
+             last arrival 2026-03-10 06:51; arrived 24 of 25; missed 1: 2026-02-26; owner Infrastructure lead
 
 ACT TODAY
   EXPIRY     API token deploy-bot expires in 7 days
@@ -42,7 +43,7 @@ ACT TODAY
   QUOTA      Backup volume: storage 90% used
              90 percent used, estimate: 100 percent about 2026-03-18 (from 3 points)
   SMALL      Nightly database backup
-             latest arrival 11 KB, usual is 99 KB; owner Infrastructure lead
+             arrival 2026-03-10 05:26: 11 KB, usual is 99 KB; owner Infrastructure lead
   28x        [build] Run failed: nightly-tests - main (9c1caaf)
              2026-03-03 02:10 to 2026-03-09 22:05; no recovery message seen; from ci (example.com)
   1x         3 messages in quarantine for finance
@@ -54,14 +55,17 @@ RUNS OUT SOON (30 days)
   UNCLEAR    Drawing software subscription expires on 05/04/2026
              day/month order is ambiguous; mailed 2026-03-06 09:00
 
-REPEATED NOISE (recovery mailed, or quiet for 3 days)
+STILL OPEN, QUIET (no message for 3 days, no recovery seen)
+  nothing
+
+REPEATED NOISE (recovery mailed)
   12x        [build] Run failed: sync-inventory #4111
              2026-03-05 09:00 to 2026-03-05 14:30; recovery message 2026-03-05 15:00; from ci (example.com)
   1x         DOWN: vpn-gw-01
              2026-03-08 01:12; recovery message 2026-03-08 01:31; from monitor (example.com)
 
 NOT PROVEN
-  1 expiry or quota notices without a clear value
+  notices without a clear value or wording: 1
 ```
 
 The nightly backup report arrived that morning, on time and without an error word. It was a ninth of its usual size. That is worth a look before anything else.
@@ -91,7 +95,7 @@ Then write your own `expected.csv`. This file is the useful part: it is the list
 | Column | Meaning |
 |---|---|
 | `name`, `owner` | What it is, and who acts when it is missing |
-| `sender_pattern`, `subject_pattern` | At least one. See patterns below |
+| `sender_pattern`, `subject_pattern` | At least one. Always set `sender_pattern` when you can: without it, any sender who uses the same subject counts as the report. See patterns below |
 | `schedule` | `daily`, `weekdays`, `weekly`, `monthly` |
 | `day`, `time` | Optional. Weekly: `mon` to `sun`. Monthly: `1` to `31` or `last`; in a short month 31 means the last day. Without them, one report per calendar day, week or month is enough |
 | `grace_hours` | How late is still fine |
@@ -99,11 +103,17 @@ Then write your own `expected.csv`. This file is the useful part: it is the list
 
 `time` is local time in `--tz`, so a 06:00 report stays a 06:00 report when the clocks change.
 
+Replies, forwards, read receipts and automatic answers (`RE:`, `FW:`, `YNT:`, `İLT:`, "Automatic reply") do not count as arrivals; a note says how many there were. If your report really arrives as a forward, start the subject pattern with that prefix.
+
 If the subject pattern matches only successful reports, a failed run shows as missing. If it matches both, a failed run counts as arrived and shows as an alert. Both work; choose one on purpose.
 
 **Patterns** are plain words, not regular expressions. `|` separates alternatives, `*` stands for any text. Capital letters and accents do not matter. `error` matches the whole word; `error*` also matches `errors`.
 
-**Rules.** [`rules.csv`](rules.csv) sorts subjects into alert, recovery, expiry and quota, with English and Turkish words. The first matching row wins. `ignore` rows come first: they blank phrases such as "0 failed". A recovery row closes only alerts of its own group, from the same sender, about the same item, and only when it came later. Add rows for your own systems, or pass another file with `--rules`.
+**Rules.** [`rules.csv`](rules.csv) sorts subjects into alert, recovery, expiry and quota, with English and Turkish words. The first matching row wins. `ignore` rows come first: they blank phrases such as "0 failed". Add rows for your own systems, or pass another file with `--rules`.
+
+One rule protects you from bad wording: **a recovery closes an alert only when nothing but the same item is left** after the known state words are taken out. It must also come later, from the same sender and in the same group. "Backup of VM 1002 succeeded" does not close "Backup of VM 1001 failed", and "Backup job not successful" closes nothing. The price is that some real recoveries do not close their alert, for example "Backup job succeeded in 5 min". The item then stays open until a person looks.
+
+`key_until` is for alert rows. It names a separator, and only the text before the last such separator identifies the problem. The default file has one: `[org/repo] PR run failed: tests - Fix login (abc1234)` is grouped as `[org/repo] PR run failed: tests`, so ten commits on one broken workflow are one line. Two repositories or two workflows never share a line. A title that holds ` - ` itself gives an extra line, not a merged one.
 
 ## Reading the result
 
@@ -112,8 +122,11 @@ If the subject pattern matches only successful reports, a failed run shows as mi
 | NEVER SEEN | Expected, and not once in the input |
 | STOPPED / MISSED | The last two or more, or the last one, did not arrive |
 | GAP | One or more were missed, and it arrives again |
-| SMALL | The latest arrival is below your minimum, or below half of the median of the last 30 |
-| UNCLEAR | A notice whose date or percentage is not stated clearly, for example 05/04/2026. Pass `--date-order dmy` if you know the order |
+| arrived 24 of 25 | Reports that arrived, of those that were due in the period. The line at the top adds up all rows |
+| SMALL | The latest arrival, or one of the last 3 days, is below your minimum, or below half of the median of the last 30 |
+| UNCLEAR | A notice whose date, percentage or wording is not clear: 05/04/2026 (pass `--date-order dmy` if you know the order), "has not expired", "disk space 5%" (used or free?), a forwarded "expires in 30 days" |
+| open for: 2, 3 | One line holds several items that differ only in these words |
+| still open, quiet | No message for 3 days and no recovery seen. Quiet is not solved |
 | recovery not known | No recovery rule exists for this kind of alert. It does not mean solved |
 | estimate | A straight line through at least two quota messages. It ignores weekends, clean-ups and growth jumps |
 
@@ -126,9 +139,20 @@ If the subject pattern matches only successful reports, a failed run shows as mi
 | 2 | Not proven: the input is shorter than a schedule, the newest message is over 24 hours old, no mail at all for more than 8 days, messages could not be read, a notice is unclear, or an older alert has no recovery message |
 | 3 | Input error |
 
-Options: `--days` (look back, default 35), `--soon-days` (default 30), `--as-of`, `--tz`, `--date-order`, `--map`, `--encoding`, `--markdown FILE`, `--csv FILE`. The two files hold everything the screen shortens, including unclassified messages.
+Options: `--days` (look back, default 35; monthly reports are always judged over at least 70 days, if the input goes back that far), `--soon-days` (default 30), `--as-of`, `--tz`, `--date-order`, `--map`, `--encoding`, `--markdown FILE`, `--csv FILE`. The two files hold everything the screen shortens, including unclassified messages.
 
 ## Limits
+
+**What reading subject lines cannot do.** The text of a mail is written for people, and this tool does not understand it. It compares words.
+
+- It cannot know what a sentence means. A negated, conditional or partial message is kept open or marked UNCLEAR when the tool recognises the wording. The list of such words is short, English and Turkish, and not complete.
+- A subject that matches no row is only counted as "unclassified (not judged)". It is not checked, and it does not change the exit code. Exit code 0 means that nothing the rules recognise needs attention. It is not proof that all is well.
+- It cannot tell two items apart when the subject does not name them. "Backup failed" and "Backup succeeded" from one sender look like the same job, even if the bodies name two servers. Put the machine name in the subject.
+- It cannot see a wrong statement. A job that mails "success" and copied nothing is a success here, unless the size gives it away.
+
+Use the result to decide what to open first, not as the record that a job worked.
+
+Other limits:
 
 - It knows only what was mailed, and only what is in the export. A filter that moves reports to another folder looks like a stopped report.
 - **An arriving report is not proof that a backup can be restored.** Test that separately: [disaster recovery test plan](../../templates/disaster-recovery-test-plan.md), [test report](../../templates/disaster-recovery-test-report.md), and [how to run the test](../../case-studies/01-disaster-recovery-test.md).
@@ -136,7 +160,8 @@ Options: `--days` (look back, default 35), `--soon-days` (default 30), `--as-of`
 - The sender address is not verified. Anyone can write one.
 - Sizes are message sizes from the export. A report can have the usual size and still be wrong.
 - A message without a time zone needs `--tz`; without it the tool stops. Times in `--tz` that do not exist or occur twice on a clock-change night are resolved the way Python does, to within an hour.
-- An unusual alert text lands in "unclassified". Read that number: a jump means the rules need a new row.
+- Read the number of unclassified messages: a jump means the rules need a new row.
+- There is no "seen" mark. An open item is listed again every day until a recovery arrives or it leaves the period.
 
 ## Privacy
 
@@ -144,4 +169,4 @@ The output holds message subjects, and the CSV also holds sender addresses. Keep
 
 ## Tests
 
-From the repository root: `python -m unittest tests.test_daily_check`. They cover clock changes, month ends, encoded and folded subjects, broken dates, duplicates, empty input, 50,000 messages and hostile text.
+From the repository root: `python -m unittest discover -s tests`. They cover negated and mixed wording in both languages, clock changes, month ends, encoded and folded subjects, broken dates, duplicates, empty input, 50,000 messages and hostile text.

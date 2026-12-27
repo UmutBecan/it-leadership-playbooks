@@ -21,6 +21,7 @@ Write a name in the owner column, not a team. The roles below are examples.
 | **Runs out soon**: every item has a renewal owner and a date. **tool** | Infrastructure lead | Renewal ticket with the end date | Under 7 days left: renew today, find the owner afterwards |
 | UNCLEAR notices opened, date read by a person. **tool** | Person on duty | The date, written in the renewal ticket | Ask the vendor for the date in writing |
 | Weekly configuration backups arrived, for every device in the inventory. **tool** for the arrival | Network engineer | File list compared with the inventory | Take a manual copy the same day. A new device missing from the list gets a row in `expected.csv` |
+| **Still open, quiet**: each item is confirmed as solved by looking at the system. **tool** for the list | Service owner | Note in the ticket: who looked, and when | Reopen it under Act today. No news is not a recovery |
 | **Repeated noise**: the largest group is fixed or its alert is changed | Service owner | Change record, or a new row in `rules.csv` | The same group on top three weeks running goes to the monthly review |
 | Unclassified messages looked through (`--markdown` or `--csv`). **tool** | Person on duty | New rows in `rules.csv` | A failure found here means a rule was missing: add it the same day |
 

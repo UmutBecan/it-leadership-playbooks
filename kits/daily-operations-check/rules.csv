@@ -1,11 +1,13 @@
-class,group,sender,pattern,note
-ignore,,,"0 failed|0 errors|0 error|no errors|without errors|failed: 0|errors: 0|not resolved|not recovered|0 hata|hata yok|hatasız|başarısız: 0|çözülmedi",Phrases blanked before the rows below are tested. The rest of the subject is still read.
-recovery,job service quota,,"resolved|recovered|recovery|back online|back to normal|cleared|çözüldü|düzeldi|giderildi|normale döndü",Explicit end of a problem
-recovery,expiry,,"renewed|renewal completed|yenilendi",A renewal of the same item closes an expiry notice
-alert,job,,"fail|failed|failing|failure*|error*|aborted|cancelled with errors|did not complete|not completed|başarısız*|hata|hatası|hatalı|hatalar*|tamamlanamadı",Jobs and runs
-expiry,expiry,,"expire|expires|expired|expiring|expiry|expiration|süresi*dol*|sona er*|son kullanma*|geçerlilik*bit*",Date is taken only when the text states it clearly
-quota,quota,,"quota*|kota*|storage*%|storage*percent|storage*full|storage limit*|disk usage*%|disk space*%|mailbox*%|mailbox*full|depolama*%|disk kullanım*%|doluluk*%|posta kutusu*%",Percentage is taken only when the text states it clearly
-alert,security,,"suspicious*|unusual sign-in*|quarantine*|malware*|blocked sign-in*|şüpheli*|karantina*|zararlı*",No recovery row on purpose: nobody mails you that a suspicion was cleared
-alert,service,,"down|unreachable|offline|not responding|timeout|timed out|critical|warning|problem|alert|erişilemiyor|ulaşılamıyor|yanıt vermiyor|kritik|uyarı|arıza*|kesinti*",Services and devices
-recovery,job,,"succeeded|success|successful|successfully|passed|fixed|completed|finished|başarılı|başarıyla|tamamlandı",Good result of a job
-recovery,service,,"up:|is up|ok:|is ok|: ok|online|reachable|erişilebilir|çalışıyor",Service is back
+class,group,sender,pattern,key_until,note
+ignore,,,0 failed|0 errors|0 error|no errors|without errors|failed: 0|errors: 0|0 hata|hata yok|hatasız|başarısız: 0|no warnings|0 warnings|without warnings|warnings: 0|0 uyarı|0 expired|0 expiring|no issues|no problems|do not reply|no action needed|no action required,,Phrases blanked before the rows below are tested. The rest of the subject is still read.
+alert,job,,"[*/*] PR run failed:*"," - ",CI mail: the free commit title after the last ' - ' does not make a new problem. Before the recovery row because a title may say 'resolved'
+alert,job,,"[*] Run failed:*",,CI mail with a branch name: every branch is its own problem
+recovery,job service quota,,resolved|recovered|recovery:|[recovery]|recovery service alert|recovery host alert|back online|back to normal|cleared|çözüldü|düzeldi|giderildi|normale döndü,,Explicit end of a problem
+recovery,expiry,,renewed|renewal completed|yenilendi,,A renewal of the same item closes an expiry notice
+alert,job,,fail|failed|failing|failure*|error*|aborted|cancelled with errors|unsuccessful*|did not complete|not completed|başarısız*|hata|hatası|hatalı|hatalar*|tamamlanamadı|tamamlanmadı|yapılamadı|çözülmedi|giderilemedi|düzelmedi,,Jobs and runs
+expiry,expiry,,expire|expires|expired|expiring|expiry|expiration|süresi*dol*|sona er*|son kullanma*|geçerlilik*bit*|yenilenme*|yenilenemedi|yenilenecek,,Date is taken only when the text states it clearly
+quota,quota,,quota*|kota*|storage*%|storage*percent|storage*full|storage limit*|disk*%|disk*full|drive*%|free space*%|% free|% full|mailbox*%|mailbox*full|depolama*%|disk*dolu*|boş alan*%|doluluk*%|posta kutusu*%,,Percentage is taken only when the text states it clearly
+alert,security,,suspicious*|unusual sign-in*|quarantine*|malware*|blocked sign-in*|şüpheli*|karantina*|zararlı*,,No recovery row on purpose: nobody mails you that a suspicion was cleared
+alert,service,,down|unreachable|offline|not responding|timeout|timed out|critical|warning*|problem|alert|problem service alert|problem host alert|erişilemiyor|ulaşılamıyor|yanıt vermiyor|kritik|uyarı|arıza*|kesinti*,,Services and devices
+recovery,job,,succeeded|success|successful|successfully|passed|fixed|completed|finished|başarılı|başarıyla|tamamlandı,,Good result of a job
+recovery,service,,up:|is up|ok:|is ok|: ok|online|reachable|erişilebilir|çalışıyor,,Service is back
