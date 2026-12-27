@@ -44,7 +44,7 @@ What each tool needs is on its page. The example data is invented.
 
 ## About these pages
 
-I am Umut Becan, an IT manager, working in IT full time since 2010. Each page is short: the goal, the method and how to check the result. Everything is written fresh and generalized; no organization, supplier or system is described, and example figures are illustrative. How that is checked: [REDACTION.md](REDACTION.md).
+I am Umut Becan, an IT manager, working in IT full time since 2010. Each page is short: the goal, the method and how to check the result. Everything is written fresh and generalized; no employer, customer or supplier is described. Example figures are illustrative; where a note reports measured numbers, it says so. How that is checked: [REDACTION.md](REDACTION.md).
 
 Questions or work enquiries: [LinkedIn](https://www.linkedin.com/in/umutbecan).
 

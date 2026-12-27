@@ -44,7 +44,7 @@ Her aracın neye ihtiyaç duyduğu kendi sayfasındadır. Örnek veriler kurgusa
 
 ## Bu sayfalar hakkında
 
-Ben Umut Becan, BT yöneticisiyim; 2010'dan beri tam zamanlı olarak BT alanında çalışıyorum. Belgeler kısadır: amaç, yöntem ve sonucun nasıl kontrol edileceği. Hepsi bu depo için yeniden ve genelleştirilerek yazıldı. Hiçbir kurum, tedarikçi veya sistem anlatılmıyor; örneklerdeki rakamlar temsilîdir. Bunun nasıl kontrol edildiği: [REDACTION.md](REDACTION.md).
+Ben Umut Becan, BT yöneticisiyim; 2010'dan beri tam zamanlı olarak BT alanında çalışıyorum. Belgeler kısadır: amaç, yöntem ve sonucun nasıl kontrol edileceği. Hepsi bu depo için yeniden ve genelleştirilerek yazıldı. Hiçbir işveren, müşteri veya tedarikçi anlatılmıyor. Örneklerdeki rakamlar temsilîdir; ölçülmüş rakam veren not bunu kendisi belirtir. Bunun nasıl kontrol edildiği: [REDACTION.md](REDACTION.md).
 
 Sorularınız ve iş teklifleri için: [LinkedIn](https://www.linkedin.com/in/umutbecan).
 
