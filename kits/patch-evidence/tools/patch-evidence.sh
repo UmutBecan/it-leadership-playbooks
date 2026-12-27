@@ -125,7 +125,8 @@ read_lists() {
     for f in "$lists"/*Release; do
         [ -r "$f" ] || continue
         found=1
-        d=$(sed -n 's/^Date: //p' "$f" | head -n 1)
+        # The weekday is left out: some versions of date move a date to that weekday.
+        d=$(sed -n 's/^Date: *\([A-Za-z]*, *\)\{0,1\}//p' "$f" | head -n 1)
         [ -n "$d" ] && d=$(date -d "$d" +%s 2>/dev/null)
         [ -n "$d" ] || continue
         content=$(newer "$content" "$d")
