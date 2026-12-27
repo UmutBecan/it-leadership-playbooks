@@ -262,6 +262,8 @@ class InExcel(unittest.TestCase):
             col = re.sub(r"\d", "", ref)
             if sheet in (O, RM) or (sheet, col) in optional:
                 continue
+            if sheet == V and not any(c[0] == V and c[1] != ref and c[1][1:] == ref[1:] for c in cells):
+                continue  # only a name: a line without a difference needs no variance row
             cases[f"{sheet}!{ref}"] = ([[sheet, ref, None]], [(P, "A4"), (RM, "D24")])
         for r in range(13, 21):  # row 21, the second entity, may be empty
             cases[f"{RM}!D{r}"] = ([[RM, f"D{r}", None]], [(P, "A4"), (RM, "D24")])

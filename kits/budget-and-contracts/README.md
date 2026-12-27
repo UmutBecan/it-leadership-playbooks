@@ -77,9 +77,9 @@ For your own data, copy `example-contracts.csv`, replace the rows and leave out 
 
 Every sheet has an empty copy with the same formulas, named "My contracts", "My budget" and so on. Type your settings in column D of the Read me sheet first, then fill the blue cells. There are no macros and no links to other files.
 
-**A blank is unknown, not zero.** If an end date, notice days, an invoice or an offer figure is missing, the row says what is missing, and the totals and the one page show "Unknown". Such a contract is never "On track" and such an option is never "Lowest". Type 0 when the answer is none. The first line of the one page says whether the data is complete.
+**A blank is unknown, not zero.** If an end date, notice days, an invoice or an offer figure is missing, the row says what is missing, and the totals and the one page show "Unknown". The status still says "Notice passed" or "End date passed" if that date has gone. Such a contract is never "On track" and such an option is never "Lowest". Type 0 when the answer is none. The first line of the one page says whether the data is complete.
 
-**Rows are tied by name, so their order does not matter.** Actuals, variance notes, contracts and revisions find their budget line by its name. A name that is not in the plan, or a contract written twice, is reported.
+**Rows are tied by name, so their order does not matter.** Actuals, variance notes, contracts and revisions find their budget line by its name. A name that is not in the plan, or a contract written twice, is reported. A budget line needs a row on the Variance sheet only if its actuals differ from the plan.
 
 | To sort | Do this |
 |---|---|
@@ -93,7 +93,7 @@ Never sort only some of the blue columns of a block: names and amounts would com
 ```
 Data check: complete. Every contract and budget line could be calculated.
 Data check: NOT complete. CHECK INPUT: 1 row(s) typed but not calculated, or not in the forecast. See CHECKS on the Read me sheet.
-Data check: NOT complete. 1 of 9 contracts and 0 of 13 budget lines cannot be calculated. See CHECKS on the Read me sheet.
+Data check: NOT complete. Input missing or not usable for 1 of 9 contracts. See CHECKS on the Read me sheet.
 ```
 
 This does not find a formula that someone replaced with a typed number.
@@ -133,6 +133,8 @@ The workbook stores the results Excel calculated. `tests/test_budget_workbook.py
 `tests/test_budget_blank_inputs.py` types cases into the empty sheets in a real Excel: it copies the whole example, compares the one page, then blanks each required input once and checks that the page no longer says the data is complete. It needs Windows, Excel and `KIT_EXCEL=1`; without them only its checks of the stored file run.
 
 `tests/test_budget_rows_and_errors.py` does the same for text in number cells, contracts written twice, sorting, and rows that are inserted, deleted or typed outside the tables.
+
+`tests/test_budget_headline.py` changes or blanks seven inputs in all 128 combinations and compares the first line of the one page with the checks and figures behind it.
 
 Maintainers: the Office files are built from `build/example_data.py` with `build/build_kit.py` (openpyxl, python-docx, Windows with Excel). You do not need it to use the kit.
 
