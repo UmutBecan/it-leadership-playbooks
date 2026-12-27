@@ -24,21 +24,32 @@ A business unit has been sold and the seller still runs some of its IT under a t
 A blank or unmatched value is never read as zero or as "in time". It is named in its row and counted in the totals and in the verdict, for example `4 SERVICES LATE, 1 WITH UNKNOWNS`. If nothing is late but something is unknown, the verdict is `INCOMPLETE`.
 
 - Type `0` when you mean zero, also for validation days, monthly cost and surcharge.
-- A service without an end date counts as "No transition service" only if its decision is Copy, Rebuild or Retire and no other term is filled in. Otherwise it is listed as "No end date".
+- A service that the seller does not provide needs the word `none` as its transition end. A blank there means "No end date" and makes the plan `INCOMPLETE`. `none` next to notice days, a cost or the decision Keep in transition is a contradiction and is flagged. If every service says `none`, nothing can be compared, and the verdict says so.
+- A late service without a monthly cost shows "Cost unknown", never zero.
+- When a transition end has passed, the service counts as unknown until its exit criteria are met and the seller's copy is removed. A ready date in the past with open criteria is listed too.
 - A blank dependency means "waits for nothing". The kit cannot tell this from a dependency you forgot.
 
 ## What is in the workbook
 
 | Sheet | What it tells you |
 |---|---|
-| Service register | The only sheet with service data: decision, owner on each side, dependencies, exit criteria, and the terms of the transition service on the same row. Flags unknown names, duplicates, loops, missing values and a dependency on a retired service. Sort it with the filter arrows, so that whole rows move together |
-| Transition and exit | Earliest exit, days of margin or days late, months billed, extension cost, last day to ask, and which service sets the date |
+| Service register | The only sheet with service data: decision, owner on each side, dependencies, exit criteria, and the terms of the transition service on the same row. Flags unknown names, duplicates, loops, missing values, values that are not allowed and a dependency on a retired service |
+| Transition and exit | Earliest exit, days of margin or days late, months billed, extension cost, last day to ask, also for services with a small margin, and which service sets the date |
 | What-if slip | The same after one service slips, and whether to pay for speed or for an extension. Says so when a notice date has passed or is unknown |
 | Day 1 readiness | Ready or Not ready for the few services the new company cannot work without, with the blocking item. No percentage |
 | Contracts and licences | Transfer, new contract or end; supplier consent, date, owner |
 | Access | Who has access to which side, and what is past its end date |
 | Decision log | The decision, the alternative and the reason |
-| Calculation | How dependencies are followed. Nothing to fill in |
+| Calculation | How dependencies are followed, and whether every filled row was calculated. Nothing to fill in |
+
+### Adding, removing and sorting rows
+
+Every sheet is protected without a password. Only the yellow cells can be changed, and rows cannot be inserted or deleted.
+
+- **Add a service:** type in the next empty yellow row. **Remove one:** clear its yellow cells.
+- **Sort the register** with its filter arrows; whole rows move together. **Sort another list:** select the yellow rows from the first to the last yellow column, then Data > Sort. Day 1 readiness cannot be sorted, because it has calculated columns between the yellow ones.
+- Copy and paste values. Do not cut or drag cells: the formatting and the lock move with them.
+- If you unprotect a sheet and a filled row ends up outside the calculation, the headline says `INCOMPLETE: 1 SERVICE NOT CALCULATED`. If cells were moved or hold an error value, it says `CHECK INPUT`. A formula that you overwrite with a value is not detected.
 
 ## The same calculation as a script
 
@@ -73,13 +84,14 @@ Extension cost: 22,500
 Next notice date: 2027-05-31 (70 days left)
 No transition service, so no end date to meet: Office network
 Small margin, 14 days or less: Payroll 3
+Last day to ask for small-margin services: Payroll 2027-05-01
 The slip adds 22,500 to the plan
 Keeping the date costs less: 9,000 to keep it, 22,500 to extend, difference 13,500
 ```
 
 - Leave out `--slip` to see the plan as written. `--markdown` gives a table for a report, `--json` feeds other scripts. Without `--as-of` it uses today.
-- Exit codes: `0` everything leaves in time, `1` a service is late, `2` nothing is late but something is unknown, `3` bad input.
-- The CSV needs `service`, `ready_date` and `validation_days`. It also uses `depends_on` (names separated by `;`), `transition_end`, `notice_days`, `monthly_cost`, `surcharge_pct`, `min_extension_months` and `decision` (Copy, Rebuild, Keep in transition or Retire). Other columns are ignored, but a name that looks like a misspelled one, such as `transition end`, is refused. Write dates as `YYYY-MM-DD` and amounts without thousands separators; anything else is refused, not guessed.
+- Exit codes: `0` everything leaves in time, `1` a service is late, `2` nothing is late but something is unknown or there is no end date to compare, `3` bad input.
+- The CSV needs `service`, `ready_date` and `validation_days`. It also uses `depends_on` (names separated by `;`), `transition_end` (a date, or `none`), `notice_days`, `monthly_cost`, `surcharge_pct`, `min_extension_months`, `decision` (Copy, Rebuild, Keep in transition or Retire), `exit_criteria`, `criteria_met` and `seller_copy_removed` (Yes or No). Other columns are ignored, but a name that looks like a misspelled one, such as `transition end`, is refused. Write dates as `YYYY-MM-DD` and amounts without thousands separators; anything else is refused, not guessed.
 
 ## How the numbers are decided
 
@@ -103,6 +115,6 @@ The full method is in [IT separation for a divested asset](../../playbooks/it-se
 
 ## How it was checked
 
-The tests compare the values stored in the workbook with the script and with a second calculation written separately. Optional tests fill the workbook in desktop Excel with random registers, registers with blanks and re-sorted registers, and compare the results with the script (`tests/test_it_separation_excel.py`, `tests/test_it_separation_excel_unknowns.py`). Not tested in LibreOffice or Google Sheets.
+The tests compare the values stored in the workbook with the script and with a second calculation written separately. Optional tests fill the workbook in desktop Excel with random registers, registers with blanks and re-sorted registers, and compare the results with the script. They also insert and delete rows, type below the table, drag cells, and put text and error values in number cells (`tests/test_it_separation_excel*.py`). Not tested in LibreOffice or Google Sheets.
 
 The workbook is generated by [`build/build_workbook.py`](build/build_workbook.py), for maintainers only: it needs Windows, Excel and openpyxl. You need none of these to use the kit.

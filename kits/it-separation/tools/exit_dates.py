@@ -13,10 +13,12 @@ A general calculation, not legal advice. Your agreement decides how notice
 and extension months are counted.
 
 A blank or unmatched value is unknown. It is named in the output and is never
-read as zero or as "in time".
+read as zero or as "in time". A service that the seller does not provide needs
+the word none as its transition_end; a blank there is a missing end date.
 
 Exit codes: 0 every service leaves in time, 1 at least one is late,
-2 nothing is late but something is unknown, 3 input or usage error.
+2 nothing is late but something is unknown or there is no end date to compare,
+3 input or usage error.
 """
 import argparse
 import calendar
@@ -32,7 +34,8 @@ from graphlib import CycleError, TopologicalSorter
 INPUT_ERROR = 3
 REQUIRED = ("service", "ready_date", "validation_days")
 OPTIONAL = ("depends_on", "transition_end", "notice_days", "monthly_cost",
-            "surcharge_pct", "min_extension_months", "decision")
+            "surcharge_pct", "min_extension_months", "decision", "exit_criteria",
+            "criteria_met", "seller_copy_removed")
 KEEP, RETIRE = "keep in transition", "retire"
 DECISIONS = ("copy", "rebuild", KEEP, RETIRE)
 NOT_NEEDED, ASK, PASSED, NO_NOTICE = (
@@ -51,7 +54,7 @@ def key_of(name):
     return " ".join((name or "").split()).casefold()
 
 
-def parse_date(text, label):
+def parse_date(text, label, other=""):
     """ISO dates only: 03/04/2027 means different days in different countries."""
     text = (text or "").strip()
     if not text:
@@ -61,7 +64,7 @@ def parse_date(text, label):
             raise ValueError
         value = date.fromisoformat(text)
     except ValueError:
-        raise RegisterError(f"{label}: write the date as YYYY-MM-DD, got {text!r}")
+        raise RegisterError(f"{label}: write the date as YYYY-MM-DD{other}, got {text!r}")
     if not 2000 <= value.year <= 2199:
         raise RegisterError(f"{label}: year out of range: {text}")
     return value
@@ -130,13 +133,16 @@ def read_register(path):
         if key in seen:
             raise RegisterError(f"{where}: same service as line {seen[key]}")
         seen[key] = reader.line_num
+        no_service = key_of(row["transition_end"]) == "none"
         services.append({
             "name": name, "key": key, "line": reader.line_num,
             "deps": list(dict.fromkeys(
                 key_of(d) for d in re.split(r"[;|]", row["depends_on"]) if d.strip())),
             "ready": parse_date(row["ready_date"], f"{where} ready_date"),
             "validation": parse_whole(row["validation_days"], f"{where} validation_days"),
-            "end": parse_date(row["transition_end"], f"{where} transition_end"),
+            "end": None if no_service else parse_date(row["transition_end"], f"{where} transition_end",
+                                                      ", or none if the seller provides no such service"),
+            "no_service": no_service,
             "notice": parse_whole(row["notice_days"], f"{where} notice_days"),
             "monthly": parse_amount(row["monthly_cost"], f"{where} monthly_cost"),
             "surcharge": parse_amount(row["surcharge_pct"].strip().rstrip("%").strip(),
@@ -144,6 +150,9 @@ def read_register(path):
             "min_months": parse_whole(row["min_extension_months"],
                                       f"{where} min_extension_months", minimum=1),
             "decision": key_of(row["decision"]), "absent": absent,
+            "criteria": parse_whole(row["exit_criteria"], f"{where} exit_criteria"),
+            "criteria_met": parse_whole(row["criteria_met"], f"{where} criteria_met"),
+            "copy_removed": key_of(row["seller_copy_removed"]) == "yes",
         })
     if not services:
         raise RegisterError(f"{path}: no services listed")
@@ -199,13 +208,16 @@ def calculate(services, as_of, slip=None):
         leave = ready[k] + timedelta(days=s["validation"]) if ready[k] and s["validation"] is not None else None
         ask_by = s["end"] - timedelta(days=s["notice"]) if s["end"] and s["notice"] is not None else None
         decision = s.get("decision", "")
+        # "none" next to terms, or for a service that is kept in transition, is a contradiction.
+        contradiction = s.get("no_service", False) and (
+            decision == KEEP or any(s[t] is not None for t in terms))
+        criteria, met = s.get("criteria") or 0, s.get("criteria_met") or 0
+        closed = 0 < criteria <= met and s.get("copy_removed", False)
         margin = days_late = months = cost = cost_missing = None
         if leave is None:
             status = NO_VALIDATION if ready[k] else NO_READY
         elif s["end"] is None:
-            # Only a clear decision and no terms at all mean that the seller provides nothing.
-            own = decision in DECISIONS and decision != KEEP and all(s[t] is None for t in terms)
-            status = NO_SERVICE if own else NO_END
+            status = NO_SERVICE if s.get("no_service") and not contradiction else NO_END
         else:
             margin = (s["end"] - leave).days
             days_late = max(0, -margin)
@@ -230,6 +242,9 @@ def calculate(services, as_of, slip=None):
             "date_set_by": by_key[set_by[k]]["name"], "waits": set_by[k] != k,
             "retired_dependencies": [by_key[d]["name"] for d in s["deps"]
                                      if by_key[d].get("decision") == RETIRE],
+            "none_contradicted": contradiction,
+            "end_passed": bool(s["end"]) and s["end"] < as_of and not closed,
+            "ready_passed": bool(s["ready"]) and s["ready"] < as_of and met < criteria,
             "decision_unknown": bool(decision) and decision not in DECISIONS,
             "absent_columns": s.get("absent", []),
         })
@@ -239,7 +254,8 @@ def calculate(services, as_of, slip=None):
 def is_unknown(r):
     """True if a missing or contradictory input leaves any part of this row's answer open."""
     return bool(r["extension"] in (NO_READY, NO_VALIDATION, NO_END, NO_NOTICE) or r["cost_missing"]
-                or r["retired_dependencies"] or r["decision_unknown"] or r["absent_columns"])
+                or r["retired_dependencies"] or r["decision_unknown"] or r["absent_columns"]
+                or r["end_passed"])
 
 
 def summarize(results):
@@ -263,6 +279,9 @@ def summarize(results):
         "notice_passed": status(PASSED),
         "notice_missing": status(NO_NOTICE),
         "small_margin": status(SMALL),
+        "end_passed": names(r for r in results if r["end_passed"]),
+        "ready_passed": names(r for r in results if r["ready_passed"]),
+        "nothing_to_compare": not any(r["transition_end"] for r in results),
     }
 
 
@@ -312,6 +331,7 @@ RIGHT = {3, 4, 5, 6}
 def findings(results, as_of, summary, slip_note, comparison):
     out = []
     late = [r for r in results if r["days_late"]]
+    small = [r for r in results if r["extension"] == SMALL]
     partial = ", known part only" if cost_is_partial(summary) else ""
     if late or partial:
         groups = [("no " + what, [r["service"] for r in late if r["cost_missing"] == what])
@@ -331,12 +351,20 @@ def findings(results, as_of, summary, slip_note, comparison):
         ("No exit date, because a ready date is missing", summary["no_ready_date"]),
         ("No exit date, because validation days are missing", summary["no_validation_days"]),
         ("Not judged, because the transition end is missing", summary["no_end"]),
+        ("Transition end 'none' contradicts the terms or the decision",
+         [r["service"] for r in results if r["none_contradicted"]]),
+        ("End date passed, confirm that the exit happened",
+         [f"{r['service']} ({r['transition_end']})" for r in results if r["end_passed"]]),
+        ("Ready date passed with exit criteria still open", summary["ready_passed"]),
         ("Depends on a retired service", [f"{r['service']} ({', '.join(r['retired_dependencies'])})"
                                           for r in results if r["retired_dependencies"]]),
         ("Decision not recognised", [r["service"] for r in results if r["decision_unknown"]]),
         ("No transition service, so no end date to meet", summary["no_service"]),
         (f"Small margin, {SMALL_MARGIN} days or less",
-         [f"{r['service']} {r['margin_days']}" for r in results if r["extension"] == SMALL]),
+         [f"{r['service']} {r['margin_days']}" for r in small]),
+        ("Last day to ask for small-margin services",
+         [f"{r['service']} {r['ask_by'] or 'unknown'}"
+          + (" (passed)" if r["ask_by"] and r["ask_by"] < as_of else "") for r in small]),
     ):
         if who:
             out.append(f"{text}: {', '.join(who)}")
@@ -357,7 +385,7 @@ def findings(results, as_of, summary, slip_note, comparison):
 def verdict(summary):
     n, unknown = len(summary["late"]), len(summary["unknown"])
     if not n and not unknown:
-        return "ALL IN TIME"
+        return "INCOMPLETE, NO END DATE TO COMPARE" if summary["nothing_to_compare"] else "ALL IN TIME"
     return ((f"{n} SERVICE{'S' if n > 1 else ''} LATE" if n else "INCOMPLETE")
             + (f", {unknown} WITH UNKNOWNS" if unknown else ""))
 
@@ -388,7 +416,7 @@ class Parser(argparse.ArgumentParser):
 def make_parser():
     ap = Parser(description="Earliest exit dates, extension cost and notice dates for the services "
                             "a seller still provides after an IT separation.",
-                epilog="Exit codes: 0 all in time, 1 a service is late, 2 something is unknown, "
+                epilog="Exit codes: 0 all in time, 1 a service is late, 2 something is unknown or not comparable, "
                        "3 input or usage error.")
     ap.add_argument("register", help="service register CSV")
     ap.add_argument("--as-of", metavar="YYYY-MM-DD", help="date of the review (default: today)")
@@ -436,7 +464,7 @@ def main(argv=None):
                          default=lambda v: float(v) if isinstance(v, Decimal) else v.isoformat()))
     else:
         print(render(results, as_of, summary, slip_note, comparison, a.markdown))
-    return 1 if summary["late"] else 2 if summary["unknown"] else 0
+    return 1 if summary["late"] else 2 if summary["unknown"] or summary["nothing_to_compare"] else 0
 
 
 if __name__ == "__main__":

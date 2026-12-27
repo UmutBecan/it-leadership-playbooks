@@ -201,7 +201,7 @@ def independent(rows, slip=None):
                 seen.add(n)
                 todo += [d for d in by[n]["depends_on"].split(";") if d]
         leave = max(ready[n] for n in seen) + timedelta(days=int(r["validation_days"]))
-        if not r["transition_end"]:
+        if r["transition_end"] == "none":
             out[name] = (leave, None, None, None, None)
             continue
         end, months = date.fromisoformat(r["transition_end"]), 0

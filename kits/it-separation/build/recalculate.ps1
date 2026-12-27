@@ -28,10 +28,33 @@ try {
     }
 
     if ($CasesFile) {
-        # Each case: set = [{sheet, range, rows}], sort = [{sheet, key}] with the filter arrows, get = [{sheet, range}]
+        # Each case: do = [{action, sheet, range}], set = [{sheet, range, rows}], sort = [{sheet, key, area}],
+        # get = [{sheet, range}]. sort uses the filter arrows, or sorts `area` if given. fresh = open the file again first.
+        # After `do`, the last result of the case says for each action whether Excel allowed it.
         $cases = Get-Content -Raw -Encoding UTF8 $CasesFile | ConvertFrom-Json
         $results = New-Object System.Collections.ArrayList
         foreach ($case in $cases) {
+            if ($case.fresh) {
+                $book.Close($false)
+                $book = $excel.Workbooks.Open($InputFile, 0, $false)
+            }
+            $allowed = New-Object System.Collections.ArrayList
+            foreach ($d in $case.do) {
+                $sheet = $book.Worksheets.Item($d.sheet)
+                try {
+                    if ($d.action -eq 'unprotect') { $sheet.Unprotect() }
+                    elseif ($d.action -eq 'insert') { [void]$sheet.Range($d.range).EntireRow.Insert() }
+                    elseif ($d.action -eq 'delete') { [void]$sheet.Range($d.range).EntireRow.Delete() }
+                    elseif ($d.action -eq 'type') { $sheet.Range($d.range).Value2 = 'typed' }
+                    elseif ($d.action -eq 'cut') {
+                        $from, $to = $d.range -split '>'
+                        [void]$sheet.Range($from).Cut($sheet.Range($to))
+                    }
+                    else { throw "unknown action" }
+                    [void]$allowed.Add($true)
+                }
+                catch { [void]$allowed.Add($false) }
+            }
             foreach ($s in $case.set) {
                 $range = $book.Worksheets.Item($s.sheet).Range($s.range)
                 $data = New-Object 'object[,]' $range.Rows.Count, $range.Columns.Count
@@ -46,10 +69,10 @@ try {
             }
             foreach ($o in $case.sort) {
                 $sheet = $book.Worksheets.Item($o.sheet)
-                $sort = $sheet.AutoFilter.Sort
+                $sort = if ($o.area) { $sheet.Sort } else { $sheet.AutoFilter.Sort }
                 $sort.SortFields.Clear()
                 [void]$sort.SortFields.Add($sheet.Range($o.key), 0, 1)
-                $sort.Header = 1
+                if ($o.area) { $sort.SetRange($sheet.Range($o.area)); $sort.Header = 2 } else { $sort.Header = 1 }
                 $sort.Apply()
             }
             $excel.Calculate()
@@ -68,6 +91,7 @@ try {
                 }
                 [void]$out.Add($rows)
             }
+            if ($case.do) { [void]$out.Add($allowed) }
             [void]$results.Add($out)
         }
         $json = ConvertTo-Json -InputObject $results -Depth 8 -Compress

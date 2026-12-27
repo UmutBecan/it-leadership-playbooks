@@ -1,6 +1,6 @@
 service,decision,reason,seller_owner,new_owner,depends_on,ready_date,validation_days,transition_end,notice_days,monthly_cost,surcharge_pct,min_extension_months,exit_criteria,criteria_met,data_to_filter_out,seller_copy_removed,note
 Identity,Rebuild,New directory. The seller charges no separate fee for sign-in.,Infrastructure lead,IT manager,,2027-06-15,14,2027-06-30,30,0,25,1,6,2,Accounts of people who stay with the seller,No,Example - invented
-Office network,Rebuild,New lines and equipment in the new company's name. Runs before Day 1.,Network lead,Network engineer,,2027-03-26,3,,,,,,5,4,None,No,Example - invented
+Office network,Rebuild,New lines and equipment in the new company's name. Runs before Day 1.,Network lead,Network engineer,,2027-03-26,3,none,,,,,5,4,None,No,Example - invented
 Mail,Rebuild,New mail domain. The seller agreed a later end date for mail.,Messaging lead,IT manager,Identity,2027-06-10,10,2027-07-31,30,3000,25,1,6,1,Mailboxes outside the sale,No,Example - invented
 ERP,Copy,Same version and same process on the new company's servers.,Applications lead,Finance systems lead,Identity,2027-06-01,14,2027-06-30,30,12000,25,1,8,3,Company codes outside the sale,No,Example - invented
 Invoice scanning,Rebuild,Posts into the ERP and cannot be tested without it.,Applications lead,Finance systems lead,ERP,2027-05-20,7,2027-07-31,30,1000,25,1,4,0,Invoices of other entities,No,Example - invented

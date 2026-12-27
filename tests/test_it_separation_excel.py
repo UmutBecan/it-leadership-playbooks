@@ -59,7 +59,7 @@ def sets(services, slip):
         {"sheet": REG, "range": "A6:A35", "rows": pad([[s["name"]] for s in services], 1)},
         {"sheet": REG, "range": "F6:J35", "rows": pad(
             [[*d, serial(s["ready"]), s["validation"]] for s, d in zip(services, deps)], 5)},
-        {"sheet": EXIT, "range": "B11:F40", "rows": pad(
+        {"sheet": REG, "range": "O6:S35", "rows": pad(
             [[serial(s["end"]), s["notice"], num(s["monthly"]), num(s["surcharge"] / 100), s["min_months"]]
              for s in services], 5)},
         {"sheet": WHATIF, "range": "C5:C7", "rows": [[slip[0]], [slip[1]], [5000]]},
@@ -68,7 +68,7 @@ def sets(services, slip):
 
 GET = [{"sheet": EXIT, "range": "G11:M40"}, {"sheet": WHATIF, "range": "C16:K45"},
        {"sheet": WHATIF, "range": "H5:H9"}, {"sheet": WHATIF, "range": "A11:A11"},
-       {"sheet": REG, "range": "O6:O35"}]
+       {"sheet": REG, "range": "T6:T35"}]
 
 
 @unittest.skipUnless(os.environ.get("IT_SEPARATION_EXCEL") == "1", "needs Excel; set IT_SEPARATION_EXCEL=1")
@@ -86,7 +86,7 @@ class ExcelAgrees(unittest.TestCase):
     def check(self, got, r, columns, where):
         """columns: exit, late, months, cost, ask, status, set by"""
         want = [serial(r["earliest_exit"]) or "No date", r["days_late"], r["months_billed"],
-                "No cost" if r["days_late"] and r["extension_cost"] is None else r["extension_cost"],
+                "Cost unknown" if r["days_late"] and r["extension_cost"] is None else r["extension_cost"],
                 serial(r["ask_by"]), r["extension"], r["date_set_by"] if r["waits"] else "Own date"]
         for c, w in zip(columns, want):
             g = got[c]

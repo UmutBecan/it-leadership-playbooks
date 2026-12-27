@@ -65,10 +65,10 @@ class MissingEndDate(unittest.TestCase):
                              ("A,,2027-06-01,0,,,,25,,Copy", x.NO_END), ("A,,2027-06-01,0,,,,,2,Copy", x.NO_END),
                              ("A,,2027-06-01,0,,,,,,Keep in transition", x.NO_END),
                              ("A,,2027-06-01,0,,,,,,", x.NO_END),
-                             ("A,,2027-06-01,0,,,,,,rebuild", x.NO_SERVICE)):
+                             ("A,,2027-06-01,0,,,,,,rebuild", x.NO_END)):
             code, out, _ = run_text(head + text + "\n")
             self.assertIn(status, out, text)
-            self.assertEqual(code, 0 if status == x.NO_SERVICE else 2, text)
+            self.assertEqual(code, 2, text)
 
     def test_unknown_end_blocks_the_comparison(self):
         _, out, _ = example(("Payroll", "transition_end", ""),
@@ -173,11 +173,11 @@ class PublishedWorkbook(unittest.TestCase):
     def test_terms_are_typed_on_the_register_row_only(self):
         with zipfile.ZipFile(WORKBOOK) as z:
             register, transition = (z.read(f"xl/worksheets/sheet{n}.xml").decode() for n in (2, 3))
-        self.assertEqual(self.book["Service register"]["P5"], "Transition end")
+        self.assertEqual(self.book["Service register"]["O5"], "Transition end")
         for r in (11, 20, 40):
             for c in "BCDEF":
                 self.assertRegex(transition, f'<c r="{c}{r}"[^>]*><f')
-        self.assertIn('<autoFilter ref="A5:T35"', register)
+        self.assertIn('<autoFilter ref="A5:S35"', register)
 
     def test_no_sheet_labels_in_the_language_of_the_build_pc(self):
         with zipfile.ZipFile(WORKBOOK) as z:

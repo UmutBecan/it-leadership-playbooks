@@ -18,7 +18,7 @@ from test_it_separation_excel import EXIT, KIT, REG, ROWS, WHATIF, pad, random_r
 README = "Read me"
 EXAMPLE = KIT / "example-service-register.csv"
 GET = [{"sheet": EXIT, "range": "A11:N40"}, {"sheet": WHATIF, "range": "A16:L45"}, {"sheet": EXIT, "range": "A4:N7"},
-       {"sheet": WHATIF, "range": "A4:K11"}, {"sheet": REG, "range": "A6:O35"},
+       {"sheet": WHATIF, "range": "A4:K11"}, {"sheet": REG, "range": "A6:T35"},
        {"sheet": "Day 1 readiness", "range": "A5:I22"}, {"sheet": "Contracts and licences", "range": "A7:J13"},
        {"sheet": "Access", "range": "A7:I12"}]
 
@@ -48,8 +48,8 @@ def case(services, slip=("Identity", 21), keep=9000, as_of=date(2027, 3, 22), so
         {"sheet": REG, "range": "C6:E35", "rows": pad([], 3)},  # texts of the example, or a row without a name
         {"sheet": REG, "range": "K6:N35", "rows": pad([], 4)},  # would rightly be reported as such
         {"sheet": REG, "range": "F6:J35", "rows": pad([[*deps(s), serial(s["ready"]), s["validation"]] for s in services], 5)},
-        {"sheet": REG, "range": "P6:T35", "rows": pad(
-            [[serial(s["end"]), s["notice"], num(s["monthly"]), num(s["surcharge"] / 100) if s["surcharge"] is not None else None,
+        {"sheet": REG, "range": "O6:S35", "rows": pad(
+            [["none" if s.get("no_service") else serial(s["end"]), s["notice"], num(s["monthly"]), num(s["surcharge"] / 100) if s["surcharge"] is not None else None,
               s["min_months"]] for s in services], 5)},
         {"sheet": WHATIF, "range": "C5:C7", "rows": [[slip[0]], [slip[1]], [keep]]}, *extra],
         "sort": [{"sheet": REG, "key": k} for k in sort], "get": GET}
@@ -83,7 +83,7 @@ class UnknownsInExcel(unittest.TestCase):
             by = {r[0]: r for r in rows if r[0]}
             self.assertEqual(set(by), {r["service"] for r in results})
             for r in results:
-                missing = {"monthly cost": "No cost", "surcharge": "Surcharge missing",
+                missing = {"monthly cost": "Cost unknown", "surcharge": "Surcharge missing",
                            "minimum extension": "Minimum missing"}.get(r["cost_missing"])
                 months = "Minimum missing" if r["days_late"] and r["months_billed"] is None else r["months_billed"]
                 want = [r["earliest_exit"] or "No date", r["margin_days"], r["days_late"], months,
@@ -92,7 +92,7 @@ class UnknownsInExcel(unittest.TestCase):
                 cells = [by[r["service"]][c] for c in columns]
                 self.assertTrue(all(map(same, cells, want)), (r["service"], cells, want))
         self.assertEqual((got[2][0][0], got[3][0][0]), (x.verdict(a), x.verdict(b)),
-                         (b["unknown"], [(r[0], r[14]) for r in got[4] if r[14] not in ("", None, "OK")]))
+                         (b["unknown"], [(r[0], r[19]) for r in got[4] if r[19] not in ("", None, "OK")]))
         top, nothing = got[3], "None" if not b["late"] else "Unknown"
         self.assertTrue(same(top[2][7], b["extension_cost"]))
         self.assertEqual("known part" in top[2][4], x.cost_is_partial(b))
@@ -108,7 +108,7 @@ class UnknownsInExcel(unittest.TestCase):
         slip = ("Identity", 21)
         cases = [
             dict(services=example(), sort=["A6:A35"]),                                  # sorted by name
-            dict(services=example(), sort=["P6:P35"]),                                  # sorted by end date
+            dict(services=example(), sort=["O6:O35"]),                                  # sorted by end date
             dict(services=example(("Payroll", "transition_end", "")), slip=("Payroll", 90), sort=["A6:A35"]),
             dict(services=example(("ERP", "ready_date", "2027-06-20"), ("ERP", "validation_days", "")), slip=("Phones", 1)),
             dict(services=example(), keep=100000, as_of=date(2027, 6, 15)),
@@ -123,7 +123,7 @@ class UnknownsInExcel(unittest.TestCase):
             c.pop("sort", None)
             with self.subTest(n):
                 self.agree(got, **c)
-        checks = lambda n: {r[0]: r[14] for r in out[n][4] if r[0]}
+        checks = lambda n: {r[0]: r[19] for r in out[n][4] if r[0]}
         self.assertEqual([r[0] for r in out[0][4][:3]], ["ERP", "File service", "Identity"])  # it was sorted
         self.assertEqual(set(checks(0).values()) | set(checks(1).values()), {"OK"})
         self.assertEqual((out[0][3][1][7], out[0][3][2][7]), (4, 22500))
@@ -138,7 +138,7 @@ class UnknownsInExcel(unittest.TestCase):
         out = self.excel([
             case(s, extra=[blank(README, "B6:B6")]), case(s, extra=[blank(README, "B7:B7")]),
             case(s, slip=("Identity", None)), case(s, slip=("Typo", 5)),
-            case(s, extra=[blank(REG, "B7:B7", "Keep")]), case(s, extra=[blank(REG, "R9:R9", "12k")]),
+            case(s, extra=[blank(REG, "B7:B7", "Keep")]), case(s, extra=[blank(REG, "Q9:Q9", "12k")]),
             case(s, extra=[blank("Contracts and licences", "B7:B7", "Typo"), blank("Contracts and licences", "D8:D8"),
                            blank("Access", "A7:A7")]),
         ])
@@ -154,9 +154,9 @@ class UnknownsInExcel(unittest.TestCase):
         self.assertEqual((no_days[3][0][0], no_days[3][7][0]),
                          ("SLIP NOT APPLIED: Days missing", "Enter the days the service slips"))
         self.assertEqual(no_service[3][0][0], "SLIP NOT APPLIED: Not in register")
-        self.assertEqual((decision[4][1][14], decision[2][0][0]), ("Decision not recognised", "INCOMPLETE, 1 WITH UNKNOWNS"))
-        self.assertEqual(term[4][3][14], "Term is not a number or date")
-        self.assertEqual(term[1][3][7], "No cost")
+        self.assertEqual((decision[4][1][19], decision[2][0][0]), ("Decision not recognised", "INCOMPLETE, 1 WITH UNKNOWNS"))
+        self.assertEqual(term[4][3][19], "Term is not a number or date")
+        self.assertEqual(term[1][3][7], "Cost unknown")
         self.assertEqual((lists[6][0][9], lists[6][1][9], lists[7][0][8]),
                          ("Service not in register", "Consent not checked", "Name missing"))
 
